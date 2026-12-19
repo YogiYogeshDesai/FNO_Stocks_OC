@@ -14,7 +14,6 @@ TOKEN_CELL = "B1"
 FNO_SHEET_NAME = "Upstox_FNO_Stocks"
 PREV_DATA_TAB_NAME = "FNO_PrevDay_Backup"
 
-# 11 F&O Stocks (Name: Upstox Instrument Key)
 STOCKS = {
     "MARUTI": "NSE_EQ|INE585B01010",
     "TCS": "NSE_EQ|INE467B01029",
@@ -41,7 +40,7 @@ client = gspread.authorize(creds)
 token_sheet = client.open(TOKEN_SHEET_NAME).worksheet(TOKEN_TAB_NAME)
 fno_spreadsheet = client.open(FNO_SHEET_NAME)
 
-def get_or_create_tab(tab_title, rows="500", cols="25"):
+def get_or_create_tab(tab_title, rows="600", cols="25"):
     try:
         return fno_spreadsheet.worksheet(tab_title)
     except gspread.exceptions.WorksheetNotFound:
@@ -64,7 +63,6 @@ PREV_HEADERS = [
     "c_today_vol", "c_today_high", "c_today_low", "c_today_last",
     "p_today_vol", "p_today_high", "p_today_low", "p_today_last"
 ]
-
 def load_prev_store():
     vals = prev_data_sheet.get_all_values()
     store = {}
@@ -112,6 +110,41 @@ BASE_UPSTOX = "https:" + "//api." + "upstox." + "com/v2"
 URL_CONTRACT = BASE_UPSTOX + "/option/contract"
 URL_CHAIN = BASE_UPSTOX + "/option/chain"
 URL_QUOTE = BASE_UPSTOX + "/market-quote/quotes"
+URL_CANDLE = BASE_UPSTOX + "/historical-candle"
+
+def get_historical_hl_lines(headers, inst_key, ist_now):
+    to_date = ist_now.strftime("%Y-%m-%d")
+    from_daily = (ist_now - dt.timedelta(days=20)).strftime("%Y-%m-%d")
+    from_weekly = (ist_now - dt.timedelta(days=60)).strftime("%Y-%m-%d")
+    from_monthly = (ist_now - dt.timedelta(days=220)).strftime("%Y-%m-%d")
+
+    def fetch_candles(interval, f_date):
+        try:
+            url = f"{URL_CANDLE}/{inst_key}/{interval}/{to_date}/{f_date}"
+            r = requests.get(url, headers=headers, timeout=15)
+            if r.status_code == 200:
+                candles = r.json().get("data", {}).get("candles", []) or []
+                return candles[:5]
+        except Exception as e:
+            print(f"Candle error ({inst_key} {interval}): {e}")
+        return []
+
+    d_c = fetch_candles("day", from_daily)
+    w_c = fetch_candles("week", from_weekly)
+    m_c = fetch_candles("month", from_monthly)
+
+    lines = []
+    for i in range(5):
+        dh, dl = (d_c[i][2], d_c[i][3]) if i < len(d_c) else (0.0, 0.0)
+        wh, wl = (w_c[i][2], w_c[i][3]) if i < len(w_c) else (0.0, 0.0)
+        mh, ml = (m_c[i][2], m_c[i][3]) if i < len(m_c) else (0.0, 0.0)
+        line = (
+            f"D{i+1} H: {dh:.2f} | L: {dl:.2f} / "
+            f"W{i+1} H: {wh:.2f} | L: {wl:.2f} / "
+            f"M{i+1} H: {mh:.2f} | L: {ml:.2f}"
+        )
+        lines.append(line)
+    return lines
 
 def calculate_max_pain(df):
     if df.empty:
@@ -142,7 +175,6 @@ def get_nearest_expiry(headers, inst_key, ist_now):
     except Exception as e:
         print(f"Expiry error ({inst_key}): {e}")
     return None
-
 def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
     expiry_date = get_nearest_expiry(headers, inst_key, ist_now)
     if not expiry_date:
@@ -184,7 +216,6 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
             break
     final_spot = spot if spot > 0 else oc_spot
 
-    # ટેબલ માટે 5 ઉપર અને 5 નીચે (કુલ 11 સ્ટ્રાઈક)
     oc_sorted = sorted(oc, key=lambda x: float(x.get('strike_price', 0)))
     if final_spot > 0 and oc_sorted:
         atm_idx = min(range(len(oc_sorted)), key=lambda i: abs(float(oc_sorted[i].get('strike_price', 0)) - final_spot))
@@ -271,7 +302,8 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
     if df.empty:
         return None
 
-    # ATM સ્ટ્રાઈકથી 2 ઉપર અને 2 નીચે (કુલ 5 સ્ટ્રાઈક) નો હિસ્સો Call/Put Writing માટે
+    hl_lines = get_historical_hl_lines(headers, inst_key, ist_now)
+
     df['STRIKE'] = pd.to_numeric(df['STRIKE'], errors='coerce')
     atm_pos = int((df['STRIKE'] - float(final_spot)).abs().idxmin()) if final_spot > 0 else len(df) // 2
     s_start = max(0, atm_pos - 2)
@@ -289,6 +321,7 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
         "final_spot": final_spot,
         "net_change": net_change,
         "df": df,
+        "hl_lines": hl_lines,
         "atm_pos": atm_pos,
         "s_start": s_start,
         "s_end": s_end,
@@ -303,25 +336,23 @@ def write_stock_block(target_sheet, data, ist_now, offset=0):
     final_spot = data["final_spot"]
     net_change = data["net_change"]
     df = data["df"]
+    hl_lines = data["hl_lines"]
     atm_pos = data["atm_pos"]
     s_start = data["s_start"]
     s_end = data["s_end"]
-    near_call_oi = data["near_call_oi"]
-    near_put_oi = data["near_put_oi"]
     is_bullish = data["is_bullish"]
 
     max_pain_val = calculate_max_pain(df)
 
-    r1, r2, r3, r4, r5, r6, r7, r8 = 1+offset, 2+offset, 3+offset, 4+offset, 5+offset, 6+offset, 7+offset, 8+offset
-    last_row = r7 + len(df)
+    r1, r2, r3, r4, r5, r6, r7, r8, r9 = 1+offset, 2+offset, 3+offset, 4+offset, 5+offset, 6+offset, 7+offset, 8+offset, 9+offset
+    last_row = r8 + len(df)
 
-    # 2 ઉપર અને 2 નીચેની ચોક્કસ Google Sheet રો (Rows)
-    sum_r1 = r8 + s_start
-    sum_r2 = r8 + s_end - 1
+    sum_r1 = r9 + s_start
+    sum_r2 = r9 + s_end - 1
 
     target_sheet.batch_clear([f"A{r1}:W{last_row + 1}"])
     try:
-        target_sheet.unmerge_cells(f"A{r4}:W{r4}")
+        target_sheet.unmerge_cells(f"A{r1}:U{r5}")
     except:
         pass
 
@@ -336,36 +367,43 @@ def write_stock_block(target_sheet, data, ist_now, offset=0):
     today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
 
     try:
-        target_sheet.merge_cells(f"L{r4}:N{r4}")
+        target_sheet.merge_cells(f"J{r5}:L{r5}")
+        for idx_line in range(5):
+            target_sheet.merge_cells(f"B{r1 + idx_line}:K{r1 + idx_line}")
     except:
         pass
 
     updates = [
-        {"range": f"C{r1}", "values": [[stock_name]]},
-        {"range": f"F{r1}", "values": [["Last Update:"]]},
-        {"range": f"G{r1}", "values": [[now_str]]},
-        {"range": f"C{r2}", "values": [[expiry_date]]},
-        {"range": f"E{r2}", "values": [["Max Pain:"]]},
-        {"range": f"F{r2}", "values": [[max_pain_val]]},
-        {"range": f"C{r3}", "values": [[f"{float(final_spot):.2f}"]]},
-        {"range": f"C{r4}", "values": [[change_str]]},
-        {"range": f"I{r4}", "values": [["Call Writing:"]]},
-        {"range": f"K{r4}", "values": [[f"=SUM(K{sum_r1}:K{sum_r2})"]]},
-        {"range": f"L{r4}", "values": [[f'=IF(O{r4}>K{r4}, "PUT WRITING (BULLISH)", "CALL WRITING (BEARISH)")']]},
-        {"range": f"O{r4}", "values": [[f"=SUM(O{sum_r1}:O{sum_r2})"]]},
-        {"range": f"P{r4}", "values": [["Put Writing:"]]},
-        {"range": f"M{r5}", "values": [["PCR"]]},
-        {"range": f"O{r5}", "values": [[f"=IFERROR(ROUND(O{r4}/K{r4}, 2), 0)"]]},
-        {"range": f"Q{r5}", "values": [["Today OI Chg:"]]},
-        {"range": f"R{r5}", "values": [[f"{today_call_chg:+}"]]},
-        {"range": f"S{r5}", "values": [[f"{today_put_chg:+}"]]},
-        {"range": f"T{r5}", "values": [[today_trend_text]]},
-        {"range": f"C{r6}", "values": [[f"=SUM(C{r8}:C{last_row})"]]},
-        {"range": f"K{r6}", "values": [[f"=SUM(K{r8}:K{last_row})"]]},
-        {"range": f"M{r6}", "values": [["TOTAL OI"]]},
-        {"range": f"O{r6}", "values": [[f"=SUM(O{r8}:O{last_row})"]]},
-        {"range": f"W{r6}", "values": [[f"=SUM(W{r8}:W{last_row})"]]},
-        {"range": f"C{r7}", "values": [COLUMNS] + df.values.tolist()}
+        {"range": f"A{r1}", "values": [[stock_name]]},
+        {"range": f"A{r2}", "values": [[expiry_date]]},
+        {"range": f"A{r3}", "values": [[f"{float(final_spot):.2f}"]]},
+        {"range": f"A{r4}", "values": [[change_str]]},
+        {"range": f"B{r1}", "values": [[hl_lines[0]]]},
+        {"range": f"B{r2}", "values": [[hl_lines[1]]]},
+        {"range": f"B{r3}", "values": [[hl_lines[2]]]},
+        {"range": f"B{r4}", "values": [[hl_lines[3]]]},
+        {"range": f"B{r5}", "values": [[hl_lines[4]]]},
+        {"range": f"Q{r1}", "values": [["Last Update:"]]},
+        {"range": f"R{r1}", "values": [[now_str]]},
+        {"range": f"M{r3}", "values": [["Max Pain:"]]},
+        {"range": f"N{r3}", "values": [[max_pain_val]]},
+        {"range": f"G{r5}", "values": [["Call Writing:"]]},
+        {"range": f"I{r5}", "values": [[f"=SUM(I{sum_r1}:I{sum_r2})"]]},
+        {"range": f"J{r5}", "values": [[f'=IF(M{r5}>I{r5}, "PUT WRITING (BULLISH)", "CALL WRITING (BEARISH)")']]},
+        {"range": f"M{r5}", "values": [[f"=SUM(M{sum_r1}:M{sum_r2})"]]},
+        {"range": f"N{r5}", "values": [["Put Writing:"]]},
+        {"range": f"K{r6}", "values": [["PCR"]]},
+        {"range": f"M{r6}", "values": [[f"=IFERROR(ROUND(M{r5}/I{r5}, 2), 0)"]]},
+        {"range": f"O{r6}", "values": [["Today OI Chg:"]]},
+        {"range": f"P{r6}", "values": [[f"{today_call_chg:+}"]]},
+        {"range": f"Q{r6}", "values": [[f"{today_put_chg:+}"]]},
+        {"range": f"R{r6}", "values": [[today_trend_text]]},
+        {"range": f"A{r7}", "values": [[f"=SUM(A{r9}:A{last_row})"]]},
+        {"range": f"I{r7}", "values": [[f"=SUM(I{r9}:I{last_row})"]]},
+        {"range": f"K{r7}", "values": [["TOTAL OI"]]},
+        {"range": f"M{r7}", "values": [[f"=SUM(M{r9}:M{last_row})"]]},
+        {"range": f"U{r7}", "values": [[f"=SUM(U{r9}:U{last_row})"]]},
+        {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()}
     ]
     target_sheet.batch_update(updates, value_input_option="USER_ENTERED")
 
@@ -375,69 +413,70 @@ def write_stock_block(target_sheet, data, ist_now, offset=0):
     dark_green_bg = {"red": 0.40, "green": 0.80, "blue": 0.55}
     bright_green_bg = {"red": 0.55, "green": 0.95, "blue": 0.65}
     mp_bg = {"red": 1.0, "green": 0.88, "blue": 0.65}
+    hl_box_bg = {"red": 0.96, "green": 0.97, "blue": 0.99}
     banner_bg = green_bg if is_bullish else red_bg
     today_bg = green_bg if is_today_bullish else red_bg
 
     formats = [
-        {"range": f"C{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER"}},
-        {"range": f"E{r2}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
-        {"range": f"F{r2}", "format": {"backgroundColor": mp_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"C{r3}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}}},
-        {"range": f"C{r4}", "format": {"backgroundColor": green_bg if net_change >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"I{r4}:P{r4}", "format": {"textFormat": {"bold": True}}},
-        {"range": f"K{r4}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"O{r4}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"L{r4}:N{r4}", "format": {"backgroundColor": banner_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"C{r6}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"W{r6}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"Q{r5}", "format": {"textFormat": {"bold": True}}},
-        {"range": f"R{r5}", "format": {"backgroundColor": red_bg if today_call_chg >= 0 else green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"S{r5}", "format": {"backgroundColor": green_bg if today_put_chg >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"T{r5}", "format": {"backgroundColor": today_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"C{r7}:W{r7}", "format": {"backgroundColor": {"red": 0.92, "green": 0.92, "blue": 0.92}, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"M{r8}:M{last_row}", "format": {"textFormat": {"bold": True, "fontSize": 12}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
-        {"range": f"E{r8}:G{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
-        {"range": f"L{r8}:L{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
-        {"range": f"N{r8}:N{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
-        {"range": f"S{r8}:U{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}}
+        {"range": f"A{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER"}},
+        {"range": f"B{r1}:K{r5}", "format": {"backgroundColor": hl_box_bg, "textFormat": {"fontSize": 9, "bold": False}, "horizontalAlignment": "LEFT"}},
+        {"range": f"M{r3}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
+        {"range": f"N{r3}", "format": {"backgroundColor": mp_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"A{r3}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}}},
+        {"range": f"A{r4}", "format": {"backgroundColor": green_bg if net_change >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"G{r5}:N{r5}", "format": {"textFormat": {"bold": True}}},
+        {"range": f"I{r5}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"M{r5}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"J{r5}:L{r5}", "format": {"backgroundColor": banner_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"A{r7}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"U{r7}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"O{r6}", "format": {"textFormat": {"bold": True}}},
+        {"range": f"P{r6}", "format": {"backgroundColor": red_bg if today_call_chg >= 0 else green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"Q{r6}", "format": {"backgroundColor": green_bg if today_put_chg >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"R{r6}", "format": {"backgroundColor": today_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"A{r8}:U{r8}", "format": {"backgroundColor": {"red": 0.92, "green": 0.92, "blue": 0.92}, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"K{r9}:K{last_row}", "format": {"textFormat": {"bold": True, "fontSize": 12}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
+        {"range": f"C{r9}:E{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
+        {"range": f"J{r9}:J{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
+        {"range": f"L{r9}:L{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
+        {"range": f"Q{r9}:S{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}}
     ]
 
-    atm_row_num = r8 + atm_pos
-    formats.append({"range": f"C{atm_row_num}:W{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
-    formats.append({"range": f"M{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True, "fontSize": 12}}})
+    atm_row_num = r9 + atm_pos
+    formats.append({"range": f"A{atm_row_num}:U{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
+    formats.append({"range": f"K{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True, "fontSize": 12}}})
 
     max_c_idx = int(df['C_OI'].idxmax())
     max_p_idx = int(df['P_OI'].idxmax())
-    formats.append({"range": f"K{r8 + max_c_idx}", "format": {"backgroundColor": dark_red_bg, "textFormat": {"bold": True}}})
-    formats.append({"range": f"O{r8 + max_p_idx}", "format": {"backgroundColor": dark_green_bg, "textFormat": {"bold": True}}})
+    formats.append({"range": f"I{r9 + max_c_idx}", "format": {"backgroundColor": dark_red_bg, "textFormat": {"bold": True}}})
+    formats.append({"range": f"M{r9 + max_p_idx}", "format": {"backgroundColor": dark_green_bg, "textFormat": {"bold": True}}})
 
     for idx, row in df.iterrows():
-        curr_r = r8 + idx
+        curr_r = r9 + idx
         if row['C_OI_Chg'] < 0:
-            formats.append({"range": f"I{curr_r}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}}})
+            formats.append({"range": f"G{curr_r}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}}})
         elif row['C_OI_Chg'] > 0:
-            formats.append({"range": f"I{curr_r}", "format": {"backgroundColor": red_bg}})
+            formats.append({"range": f"G{curr_r}", "format": {"backgroundColor": red_bg}})
         if row['P_OI_Chg'] > 0:
-            formats.append({"range": f"Q{curr_r}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}}})
+            formats.append({"range": f"O{curr_r}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}}})
         elif row['P_OI_Chg'] < 0:
-            formats.append({"range": f"Q{curr_r}", "format": {"backgroundColor": red_bg}})
+            formats.append({"range": f"O{curr_r}", "format": {"backgroundColor": red_bg}})
         if row['C_PrevHigh'] > 0 and row['C_LTP'] > row['C_PrevHigh']:
-            formats.append({"range": f"L{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+            formats.append({"range": f"J{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
         if row['C_PrevVol'] > 0 and row['C_Vol'] > row['C_PrevVol']:
-            formats.append({"range": f"C{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+            formats.append({"range": f"A{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
         if row['P_PrevHigh'] > 0 and row['P_LTP'] > row['P_PrevHigh']:
-            formats.append({"range": f"N{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+            formats.append({"range": f"L{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
         if row['P_PrevVol'] > 0 and row['P_Vol'] > row['P_PrevVol']:
-            formats.append({"range": f"W{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+            formats.append({"range": f"U{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
 
     target_sheet.batch_format(formats)
-
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
-     mins = ist_now.hour * 60 + ist_now.minute
-     if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
-         print("⏸️ Market closed. Skipping FNO update.")
-         return
+    #mins = ist_now.hour * 60 + ist_now.minute
+    #if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
+        #print("⏸️ Market closed. Skipping FNO update.")
+        #return
 
     token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
     if not token:
@@ -453,16 +492,15 @@ def run_fno():
         if s_data:
             all_stocks_data.append(s_data)
 
-    # Bullish સ્ટોક્સ સૌથી ઉપર (અને તેમાં વધુ PCR વાળા સૌથી પહેલા) ગોઠવો
     all_stocks_data.sort(key=lambda x: (x["is_bullish"], x["pcr_val"]), reverse=True)
 
     fno_sheet = get_or_create_tab("FNO_Stocks", rows="600", cols="25")
     for idx, s_data in enumerate(all_stocks_data):
-        write_stock_block(fno_sheet, s_data, ist_now, offset=idx * 20)
+        write_stock_block(fno_sheet, s_data, ist_now, offset=idx * 21)
         print(f"✅ #{idx+1} {s_data['stock_name']} ({'BULLISH' if s_data['is_bullish'] else 'BEARISH'} | PCR={s_data['pcr_val']})")
 
     try:
-        fno_sheet.columns_auto_resize(2, 23)
+        fno_sheet.columns_auto_resize(0, 21)
     except:
         pass
 
