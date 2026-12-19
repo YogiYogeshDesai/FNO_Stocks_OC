@@ -434,10 +434,10 @@ def write_stock_block(target_sheet, data, ist_now, offset=0):
 
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
-    # mins = ist_now.hour * 60 + ist_now.minute
-    # if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
-    #     print("⏸️ Market closed. Skipping FNO update.")
-    #     return
+     mins = ist_now.hour * 60 + ist_now.minute
+     if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
+         print("⏸️ Market closed. Skipping FNO update.")
+         return
 
     token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
     if not token:
