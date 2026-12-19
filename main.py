@@ -330,7 +330,7 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
         "is_bullish": is_bullish,
         "pcr_val": pcr_val
     }
-def write_stock_block(target_sheet, data, ist_now, offset=0):
+def prepare_stock_block(data, ist_now, offset=0):
     stock_name = data["stock_name"]
     expiry_date = data["expiry_date"]
     final_spot = data["final_spot"]
@@ -350,12 +350,6 @@ def write_stock_block(target_sheet, data, ist_now, offset=0):
     sum_r1 = r9 + s_start
     sum_r2 = r9 + s_end - 1
 
-    target_sheet.batch_clear([f"A{r1}:W{last_row + 1}"])
-    try:
-        target_sheet.unmerge_cells(f"A{r1}:U{r5}")
-    except:
-        pass
-
     now_str = ist_now.strftime("%I:%M:%S %p")
     change_str = f"{net_change:+.2f}"
 
@@ -366,12 +360,7 @@ def write_stock_block(target_sheet, data, ist_now, offset=0):
     is_today_bullish = today_put_chg > today_call_chg
     today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
 
-    try:
-        target_sheet.merge_cells(f"J{r5}:L{r5}")
-        for idx_line in range(5):
-            target_sheet.merge_cells(f"B{r1 + idx_line}:K{r1 + idx_line}")
-    except:
-        pass
+    merges = [f"J{r5}:L{r5}"] + [f"B{r1 + i}:K{r1 + i}" for i in range(5)]
 
     updates = [
         {"range": f"A{r1}", "values": [[stock_name]]},
@@ -405,7 +394,6 @@ def write_stock_block(target_sheet, data, ist_now, offset=0):
         {"range": f"U{r7}", "values": [[f"=SUM(U{r9}:U{last_row})"]]},
         {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()}
     ]
-    target_sheet.batch_update(updates, value_input_option="USER_ENTERED")
 
     red_bg = {"red": 0.96, "green": 0.80, "blue": 0.80}
     green_bg = {"red": 0.72, "green": 0.88, "blue": 0.80}
@@ -470,13 +458,13 @@ def write_stock_block(target_sheet, data, ist_now, offset=0):
         if row['P_PrevVol'] > 0 and row['P_Vol'] > row['P_PrevVol']:
             formats.append({"range": f"U{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
 
-    target_sheet.batch_format(formats)
+    return updates, formats, merges
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
-    #mins = ist_now.hour * 60 + ist_now.minute
-    #if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
-        #print("⏸️ Market closed. Skipping FNO update.")
-        #return
+    mins = ist_now.hour * 60 + ist_now.minute
+    if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
+        print("⏸️ Market closed. Skipping FNO update.")
+        return
 
     token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
     if not token:
@@ -495,9 +483,29 @@ def run_fno():
     all_stocks_data.sort(key=lambda x: (x["is_bullish"], x["pcr_val"]), reverse=True)
 
     fno_sheet = get_or_create_tab("FNO_Stocks", rows="600", cols="25")
+    fno_sheet.clear()
+
+    all_updates = []
+    all_formats = []
+    all_merges = []
+
     for idx, s_data in enumerate(all_stocks_data):
-        write_stock_block(fno_sheet, s_data, ist_now, offset=idx * 21)
+        u, f, m = prepare_stock_block(s_data, ist_now, offset=idx * 21)
+        all_updates.extend(u)
+        all_formats.extend(f)
+        all_merges.extend(m)
         print(f"✅ #{idx+1} {s_data['stock_name']} ({'BULLISH' if s_data['is_bullish'] else 'BEARISH'} | PCR={s_data['pcr_val']})")
+
+    for m_range in all_merges:
+        try:
+            fno_sheet.merge_cells(m_range)
+        except:
+            pass
+
+    if all_updates:
+        fno_sheet.batch_update(all_updates, value_input_option="USER_ENTERED")
+    if all_formats:
+        fno_sheet.batch_format(all_formats)
 
     try:
         fno_sheet.columns_auto_resize(0, 21)
@@ -505,6 +513,7 @@ def run_fno():
         pass
 
     save_prev_store(prev_store)
+    print("🎉 All FNO Stocks updated successfully in single batch!")
 
 if __name__ == "__main__":
     run_fno()
