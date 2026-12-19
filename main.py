@@ -7,14 +7,13 @@ from oauth2client.service_account import ServiceAccountCredentials
 import datetime as dt
 
 # ====== CONFIG ======
-TOKEN_SHEET_NAME = "Upstox_Option_Chain"   # જ્યાં B1 માં Token છે
+TOKEN_SHEET_NAME = "Upstox_Option_Chain"
 TOKEN_TAB_NAME = "CurrentExp.Dec15"
 TOKEN_CELL = "B1"
 
-FNO_SHEET_NAME = "Upstox_FNO_Stocks"       # નવી Google Sheet નું નામ
+FNO_SHEET_NAME = "Upstox_FNO_Stocks"
 PREV_DATA_TAB_NAME = "FNO_PrevDay_Backup"
 
-# અહીં તમે નવા F&O સ્ટોક્સ ઉમેરી શકો છો (Name: Instrument_Key)
 STOCKS = {
     "MARUTI": "NSE_EQ|INE585B01010",
     "TCS": "NSE_EQ|INE467B01029",
@@ -29,7 +28,6 @@ creds_dict = json.loads(os.environ.get("GCP_CREDENTIALS"))
 creds = ServiceAccountCredentials.from_json_keyfile_dict(creds_dict, scope)
 client = gspread.authorize(creds)
 
-# Token પહેલી શીટમાંથી વાંચો
 token_sheet = client.open(TOKEN_SHEET_NAME).worksheet(TOKEN_TAB_NAME)
 fno_spreadsheet = client.open(FNO_SHEET_NAME)
 
@@ -108,12 +106,12 @@ URL_QUOTE = BASE_UPSTOX + "/market-quote/quotes"
 def calculate_max_pain(df):
     if df.empty:
         return 0
-    strikes = df['strike'].tolist()
+    strikes = df['STRIKE'].tolist()
     min_pain = float('inf')
     mp_strike = strikes[0]
     for test_s in strikes:
-        call_pain = sum(max(0.0, test_s - s) * oi for s, oi in zip(df['strike'], df['call_oi']))
-        put_pain = sum(max(0.0, s - test_s) * oi for s, oi in zip(df['strike'], df['put_oi']))
+        call_pain = sum(max(0.0, test_s - s) * oi for s, oi in zip(df['STRIKE'], df['C_OI']))
+        put_pain = sum(max(0.0, s - test_s) * oi for s, oi in zip(df['STRIKE'], df['P_OI']))
         total_pain = call_pain + put_pain
         if total_pain < min_pain:
             min_pain = total_pain
@@ -135,6 +133,128 @@ def get_nearest_expiry(headers, inst_key, ist_now):
         print(f"Expiry error ({inst_key}): {e}")
     return None
 
+def update_single_stock(stock_name, inst_key, headers, ist_now, prev_store):
+    expiry_date = get_nearest_expiry(headers, inst_key, ist_now)
+    if not expiry_date:
+        print(f"⚠️ Expiry not found for {stock_name}")
+        return
+
+    spot, net_change = 0.0, 0.0
+    try:
+        q_resp = requests.get(URL_QUOTE, params={"instrument_key": inst_key}, headers=headers, timeout=15)
+        if q_resp.status_code == 200:
+            q_data = q_resp.json().get("data", {}) or {}
+            for _, item in q_data.items():
+                spot = float(item.get("last_price", 0) or 0)
+                prev = float((item.get("ohlc", {}) or {}).get("close", 0) or item.get("close_price", 0) or 0)
+                net_change = float(item.get("net_change", 0) or 0)
+                if net_change == 0 and spot > 0 and prev > 0:
+                    net_change = spot - prev
+                break
+    except Exception as e:
+        print(f"Quote error ({stock_name}): {e}")
+
+    try:
+        resp = requests.get(URL_CHAIN, params={"instrument_key": inst_key, "expiry_date": expiry_date}, headers=headers, timeout=30)
+    except Exception as e:
+        print(f"⚠️ Timeout for {stock_name}: {e}")
+        return
+    if resp.status_code != 200:
+        print(f"❌ HTTP {resp.status_code} for {stock_name}")
+        return
+
+    oc = resp.json().get("data", []) or []
+    if not oc:
+        return
+
+    oc_spot = 0
+    for item in oc:
+        if item.get('underlying_spot_price', 0):
+            oc_spot = float(item.get('underlying_spot_price', 0))
+            break
+    final_spot = spot if spot > 0 else oc_spot
+
+    oc_sorted = sorted(oc, key=lambda x: float(x.get('strike_price', 0)))
+    if final_spot > 0 and oc_sorted:
+        atm_idx = min(range(len(oc_sorted)), key=lambda i: abs(float(oc_sorted[i].get('strike_price', 0)) - final_spot))
+        oc_filtered = oc_sorted[max(0, atm_idx - 5):min(len(oc_sorted), atm_idx + 6)]
+    else:
+        oc_filtered = oc_sorted[:11]
+
+    today_str = ist_now.strftime("%Y-%m-%d")
+    rows = []
+
+    for item in oc_filtered:
+        strike = float(item.get('strike_price', 0))
+        cm = item.get('call_options', {}).get('market_data', {}) or {}
+        cg = item.get('call_options', {}).get('option_greeks', {}) or {}
+        pm = item.get('put_options', {}).get('market_data', {}) or {}
+        pg = item.get('put_options', {}).get('option_greeks', {}) or {}
+
+        c_vol = float(cm.get('volume', 0) or 0)
+        c_oi = int(cm.get('oi', 0) or 0)
+        c_prev_oi = int(cm.get('prev_oi', 0) or 0)
+        c_oi_chg = c_oi - c_prev_oi
+        c_ltp = float(cm.get('ltp', 0) or 0)
+        c_api_close = float(cm.get('close_price', 0) or 0)
+
+        p_vol = float(pm.get('volume', 0) or 0)
+        p_oi = int(pm.get('oi', 0) or 0)
+        p_prev_oi = int(pm.get('prev_oi', 0) or 0)
+        p_oi_chg = p_oi - p_prev_oi
+        p_ltp = float(pm.get('ltp', 0) or 0)
+        p_api_close = float(pm.get('close_price', 0) or 0)
+
+        key = f"{stock_name}-{expiry_date}_{strike}"
+        rec = prev_store.get(key)
+
+        if not rec:
+            rec = {
+                "date": today_str,
+                "c_prev_vol": 0, "c_prev_high": 0, "c_prev_low": 0, "c_prev_close": c_api_close,
+                "p_prev_vol": 0, "p_prev_high": 0, "p_prev_low": 0, "p_prev_close": p_api_close,
+                "c_today_vol": c_vol, "c_today_high": c_ltp, "c_today_low": c_ltp, "c_today_last": c_ltp,
+                "p_today_vol": p_vol, "p_today_high": p_ltp, "p_today_low": p_ltp, "p_today_last": p_ltp,
+            }
+        else:
+            if rec["date"] != today_str:
+                rec["c_prev_vol"] = rec["c_today_vol"]
+                rec["c_prev_high"] = rec["c_today_high"]
+                rec["c_prev_low"] = rec["c_today_low"]
+                rec["c_prev_close"] = c_api_close if c_api_close > 0 else rec["c_today_last"]
+                rec["p_prev_vol"] = rec["p_today_vol"]
+                rec["p_prev_high"] = rec["p_today_high"]
+                rec["p_prev_low"] = rec["p_today_low"]
+                rec["p_prev_close"] = p_api_close if p_api_close > 0 else rec["p_today_last"]
+                rec["date"] = today_str
+                rec["c_today_vol"], rec["c_today_high"], rec["c_today_low"], rec["c_today_last"] = c_vol, c_ltp, c_ltp, c_ltp
+                rec["p_today_vol"], rec["p_today_high"], rec["p_today_low"], rec["p_today_last"] = p_vol, p_ltp, p_ltp, p_ltp
+            else:
+                rec["c_today_vol"] = max(rec["c_today_vol"], c_vol)
+                if c_ltp > 0:
+                    rec["c_today_high"] = max(rec["c_today_high"], c_ltp)
+                    rec["c_today_low"] = c_ltp if rec["c_today_low"] == 0 else min(rec["c_today_low"], c_ltp)
+                rec["c_today_last"] = c_ltp
+                if c_api_close > 0 and rec["c_prev_close"] == 0:
+                    rec["c_prev_close"] = c_api_close
+
+                rec["p_today_vol"] = max(rec["p_today_vol"], p_vol)
+                if p_ltp > 0:
+                    rec["p_today_high"] = max(rec["p_today_high"], p_ltp)
+                    rec["p_today_low"] = p_ltp if rec["p_today_low"] == 0 else min(rec["p_today_low"], p_ltp)
+                rec["p_today_last"] = p_ltp
+                if p_api_close > 0 and rec["p_prev_close"] == 0:
+                    rec["p_prev_close"] = p_api_close
+
+        prev_store[key] = rec
+
+        rows.append([
+            c_vol, rec["c_prev_vol"], rec["c_prev_close"], rec["c_prev_low"],
+            rec["c_prev_high"], cg.get('delta', 0), c_oi_chg, c_prev_oi, c_oi, c_ltp,
+            strike,
+            p_ltp, p_oi, p_prev_oi, p_oi_chg, pg.get('delta', 0), rec["p_prev_high"],
+            rec["p_prev_low"], rec["p_prev_close"], rec["p_prev_vol"], p_vol
+        ])
     df = pd.DataFrame(rows, columns=COLUMNS).fillna(0).sort_values('STRIKE').reset_index(drop=True)
     max_pain_val = calculate_max_pain(df)
     target_sheet = get_or_create_tab(stock_name, rows="40", cols="25")
@@ -254,7 +374,6 @@ def get_nearest_expiry(headers, inst_key, ist_now):
 
     target_sheet.batch_format(formats)
 
-    # C થી W સુધીની બધી 21 કોલમની પહોળાઈ ઓટોમેટિક નાની (Auto-Resize) કરવી
     try:
         target_sheet.columns_auto_resize(2, 23)
         target_sheet.freeze(rows=7)
@@ -262,13 +381,12 @@ def get_nearest_expiry(headers, inst_key, ist_now):
         pass
     print(f"✅ {stock_name} Updated @ {now_str}")
 
-
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
-    #mins = ist_now.hour * 60 + ist_now.minute
-    #if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
-        #print("⏸️ Market closed. Skipping FNO update.")
-        #return
+    # mins = ist_now.hour * 60 + ist_now.minute
+    # if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
+    #     print("⏸️ Market closed. Skipping FNO update.")
+    #     return
 
     token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
     if not token:
@@ -285,4 +403,3 @@ def run_fno():
 
 if __name__ == "__main__":
     run_fno()
-
