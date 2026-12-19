@@ -42,11 +42,11 @@ def get_or_create_tab(tab_title, rows="60", cols="25"):
 prev_data_sheet = get_or_create_tab(PREV_DATA_TAB_NAME, rows="500", cols="25")
 
 COLUMNS = [
-    'call_vol Today', 'call_vol Prevday', 'call_prevclose', 'call_prevlow',
-    'call_prevhigh', 'call_delta', 'call_oi_chg', 'call_prev_oi', 'call_oi', 'call_ltp',
-    'strike',
-    'put_ltp', 'put_oi', 'put_prev_oi', 'put_oi_chg', 'put_delta', 'put_prevhigh',
-    'put_prevlow', 'put_prevclose', 'put_vol Prevday', 'put_vol Today'
+    'C_Vol', 'C_PrevVol', 'C_PrevCls', 'C_PrevLow',
+    'C_PrevHigh', 'C_Delta', 'C_OI_Chg', 'C_PrevOI', 'C_OI', 'C_LTP',
+    'STRIKE',
+    'P_LTP', 'P_OI', 'P_PrevOI', 'P_OI_Chg', 'P_Delta', 'P_PrevHigh',
+    'P_PrevLow', 'P_PrevCls', 'P_PrevVol', 'P_Vol'
 ]
 
 PREV_HEADERS = [
@@ -135,130 +135,7 @@ def get_nearest_expiry(headers, inst_key, ist_now):
         print(f"Expiry error ({inst_key}): {e}")
     return None
 
-def update_single_stock(stock_name, inst_key, headers, ist_now, prev_store):
-    expiry_date = get_nearest_expiry(headers, inst_key, ist_now)
-    if not expiry_date:
-        print(f"⚠️ Expiry not found for {stock_name}")
-        return
-
-    spot, net_change = 0.0, 0.0
-    try:
-        q_resp = requests.get(URL_QUOTE, params={"instrument_key": inst_key}, headers=headers, timeout=15)
-        if q_resp.status_code == 200:
-            q_data = q_resp.json().get("data", {}) or {}
-            for _, item in q_data.items():
-                spot = float(item.get("last_price", 0) or 0)
-                prev = float((item.get("ohlc", {}) or {}).get("close", 0) or item.get("close_price", 0) or 0)
-                net_change = float(item.get("net_change", 0) or 0)
-                if net_change == 0 and spot > 0 and prev > 0:
-                    net_change = spot - prev
-                break
-    except Exception as e:
-        print(f"Quote error ({stock_name}): {e}")
-
-    try:
-        resp = requests.get(URL_CHAIN, params={"instrument_key": inst_key, "expiry_date": expiry_date}, headers=headers, timeout=30)
-    except Exception as e:
-        print(f"⚠️ Timeout for {stock_name}: {e}")
-        return
-    if resp.status_code != 200:
-        print(f"❌ HTTP {resp.status_code} for {stock_name}")
-        return
-
-    oc = resp.json().get("data", []) or []
-    if not oc:
-        return
-
-    oc_spot = 0
-    for item in oc:
-        if item.get('underlying_spot_price', 0):
-            oc_spot = float(item.get('underlying_spot_price', 0))
-            break
-    final_spot = spot if spot > 0 else oc_spot
-
-    # Current Price થી 5 ઉપર અને 5 નીચે (કુલ 11 સ્ટ્રાઈક)
-    oc_sorted = sorted(oc, key=lambda x: float(x.get('strike_price', 0)))
-    if final_spot > 0 and oc_sorted:
-        atm_idx = min(range(len(oc_sorted)), key=lambda i: abs(float(oc_sorted[i].get('strike_price', 0)) - final_spot))
-        oc_filtered = oc_sorted[max(0, atm_idx - 5):min(len(oc_sorted), atm_idx + 6)]
-    else:
-        oc_filtered = oc_sorted[:11]
-
-    today_str = ist_now.strftime("%Y-%m-%d")
-    rows = []
-
-    for item in oc_filtered:
-        strike = float(item.get('strike_price', 0))
-        cm = item.get('call_options', {}).get('market_data', {}) or {}
-        cg = item.get('call_options', {}).get('option_greeks', {}) or {}
-        pm = item.get('put_options', {}).get('market_data', {}) or {}
-        pg = item.get('put_options', {}).get('option_greeks', {}) or {}
-
-        c_vol = float(cm.get('volume', 0) or 0)
-        c_oi = int(cm.get('oi', 0) or 0)
-        c_prev_oi = int(cm.get('prev_oi', 0) or 0)
-        c_oi_chg = c_oi - c_prev_oi
-        c_ltp = float(cm.get('ltp', 0) or 0)
-        c_api_close = float(cm.get('close_price', 0) or 0)
-
-        p_vol = float(pm.get('volume', 0) or 0)
-        p_oi = int(pm.get('oi', 0) or 0)
-        p_prev_oi = int(pm.get('prev_oi', 0) or 0)
-        p_oi_chg = p_oi - p_prev_oi
-        p_ltp = float(pm.get('ltp', 0) or 0)
-        p_api_close = float(pm.get('close_price', 0) or 0)
-
-        key = f"{stock_name}-{expiry_date}_{strike}"
-        rec = prev_store.get(key)
-
-        if not rec:
-            rec = {
-                "date": today_str,
-                "c_prev_vol": 0, "c_prev_high": 0, "c_prev_low": 0, "c_prev_close": c_api_close,
-                "p_prev_vol": 0, "p_prev_high": 0, "p_prev_low": 0, "p_prev_close": p_api_close,
-                "c_today_vol": c_vol, "c_today_high": c_ltp, "c_today_low": c_ltp, "c_today_last": c_ltp,
-                "p_today_vol": p_vol, "p_today_high": p_ltp, "p_today_low": p_ltp, "p_today_last": p_ltp,
-            }
-        else:
-            if rec["date"] != today_str:
-                rec["c_prev_vol"] = rec["c_today_vol"]
-                rec["c_prev_high"] = rec["c_today_high"]
-                rec["c_prev_low"] = rec["c_today_low"]
-                rec["c_prev_close"] = c_api_close if c_api_close > 0 else rec["c_today_last"]
-                rec["p_prev_vol"] = rec["p_today_vol"]
-                rec["p_prev_high"] = rec["p_today_high"]
-                rec["p_prev_low"] = rec["p_today_low"]
-                rec["p_prev_close"] = p_api_close if p_api_close > 0 else rec["p_today_last"]
-                rec["date"] = today_str
-                rec["c_today_vol"], rec["c_today_high"], rec["c_today_low"], rec["c_today_last"] = c_vol, c_ltp, c_ltp, c_ltp
-                rec["p_today_vol"], rec["p_today_high"], rec["p_today_low"], rec["p_today_last"] = p_vol, p_ltp, p_ltp, p_ltp
-            else:
-                rec["c_today_vol"] = max(rec["c_today_vol"], c_vol)
-                if c_ltp > 0:
-                    rec["c_today_high"] = max(rec["c_today_high"], c_ltp)
-                    rec["c_today_low"] = c_ltp if rec["c_today_low"] == 0 else min(rec["c_today_low"], c_ltp)
-                rec["c_today_last"] = c_ltp
-                if c_api_close > 0 and rec["c_prev_close"] == 0:
-                    rec["c_prev_close"] = c_api_close
-
-                rec["p_today_vol"] = max(rec["p_today_vol"], p_vol)
-                if p_ltp > 0:
-                    rec["p_today_high"] = max(rec["p_today_high"], p_ltp)
-                    rec["p_today_low"] = p_ltp if rec["p_today_low"] == 0 else min(rec["p_today_low"], p_ltp)
-                rec["p_today_last"] = p_ltp
-                if p_api_close > 0 and rec["p_prev_close"] == 0:
-                    rec["p_prev_close"] = p_api_close
-
-        prev_store[key] = rec
-
-        rows.append([
-            c_vol, rec["c_prev_vol"], rec["c_prev_close"], rec["c_prev_low"],
-            rec["c_prev_high"], cg.get('delta', 0), c_oi_chg, c_prev_oi, c_oi, c_ltp,
-            strike,
-            p_ltp, p_oi, p_prev_oi, p_oi_chg, pg.get('delta', 0), rec["p_prev_high"],
-            rec["p_prev_low"], rec["p_prev_close"], rec["p_prev_vol"], p_vol
-        ])
-    df = pd.DataFrame(rows, columns=COLUMNS).fillna(0).sort_values('strike').reset_index(drop=True)
+    df = pd.DataFrame(rows, columns=COLUMNS).fillna(0).sort_values('STRIKE').reset_index(drop=True)
     max_pain_val = calculate_max_pain(df)
     target_sheet = get_or_create_tab(stock_name, rows="40", cols="25")
 
@@ -272,10 +149,10 @@ def update_single_stock(stock_name, inst_key, headers, ist_now, prev_store):
     now_str = ist_now.strftime("%I:%M:%S %p")
     change_str = f"{net_change:+.2f}"
 
-    near_call_oi = int(df['call_oi'].sum())
-    near_put_oi = int(df['put_oi'].sum())
-    today_call_chg = int(df['call_oi_chg'].sum())
-    today_put_chg = int(df['put_oi_chg'].sum())
+    near_call_oi = int(df['C_OI'].sum())
+    near_put_oi = int(df['P_OI'].sum())
+    today_call_chg = int(df['C_OI_Chg'].sum())
+    today_put_chg = int(df['P_OI_Chg'].sum())
 
     is_bullish = near_put_oi > near_call_oi
     is_today_bullish = today_put_chg > today_call_chg
@@ -346,41 +223,45 @@ def update_single_stock(stock_name, inst_key, headers, ist_now, prev_store):
     ]
 
     if final_spot > 0 and not df.empty:
-        df['strike'] = pd.to_numeric(df['strike'], errors='coerce')
-        atm_row_num = 8 + int((df['strike'] - float(final_spot)).abs().idxmin())
+        df['STRIKE'] = pd.to_numeric(df['STRIKE'], errors='coerce')
+        atm_row_num = 8 + int((df['STRIKE'] - float(final_spot)).abs().idxmin())
         formats.append({"range": f"C{atm_row_num}:W{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
 
     if not df.empty:
-        max_c_idx = int(df['call_oi'].idxmax())
-        max_p_idx = int(df['put_oi'].idxmax())
+        max_c_idx = int(df['C_OI'].idxmax())
+        max_p_idx = int(df['P_OI'].idxmax())
         formats.append({"range": f"K{8 + max_c_idx}", "format": {"backgroundColor": dark_red_bg, "textFormat": {"bold": True}}})
         formats.append({"range": f"O{8 + max_p_idx}", "format": {"backgroundColor": dark_green_bg, "textFormat": {"bold": True}}})
 
         for idx, row in df.iterrows():
             curr_r = 8 + idx
-            if row['call_oi_chg'] < 0:
+            if row['C_OI_Chg'] < 0:
                 formats.append({"range": f"I{curr_r}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}}})
-            elif row['call_oi_chg'] > 0:
+            elif row['C_OI_Chg'] > 0:
                 formats.append({"range": f"I{curr_r}", "format": {"backgroundColor": red_bg}})
-            if row['put_oi_chg'] > 0:
+            if row['P_OI_Chg'] > 0:
                 formats.append({"range": f"Q{curr_r}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}}})
-            elif row['put_oi_chg'] < 0:
+            elif row['P_OI_Chg'] < 0:
                 formats.append({"range": f"Q{curr_r}", "format": {"backgroundColor": red_bg}})
-            if row['call_prevhigh'] > 0 and row['call_ltp'] > row['call_prevhigh']:
+            if row['C_PrevHigh'] > 0 and row['C_LTP'] > row['C_PrevHigh']:
                 formats.append({"range": f"L{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
-            if row['call_vol Prevday'] > 0 and row['call_vol Today'] > row['call_vol Prevday']:
+            if row['C_PrevVol'] > 0 and row['C_Vol'] > row['C_PrevVol']:
                 formats.append({"range": f"C{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
-            if row['put_prevhigh'] > 0 and row['put_ltp'] > row['put_prevhigh']:
+            if row['P_PrevHigh'] > 0 and row['P_LTP'] > row['P_PrevHigh']:
                 formats.append({"range": f"N{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
-            if row['put_vol Prevday'] > 0 and row['put_vol Today'] > row['put_vol Prevday']:
+            if row['P_PrevVol'] > 0 and row['P_Vol'] > row['P_PrevVol']:
                 formats.append({"range": f"W{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
 
     target_sheet.batch_format(formats)
+
+    # C થી W સુધીની બધી 21 કોલમની પહોળાઈ ઓટોમેટિક નાની (Auto-Resize) કરવી
     try:
+        target_sheet.columns_auto_resize(2, 23)
         target_sheet.freeze(rows=7)
     except:
         pass
     print(f"✅ {stock_name} Updated @ {now_str}")
+
 
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
