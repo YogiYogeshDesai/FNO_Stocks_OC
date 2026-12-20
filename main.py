@@ -112,7 +112,7 @@ URL_CHAIN = BASE_UPSTOX + "/option/chain"
 URL_QUOTE = BASE_UPSTOX + "/market-quote/quotes"
 URL_CANDLE = BASE_UPSTOX + "/historical-candle"
 
-def get_historical_hl_lines(headers, inst_key, ist_now):
+def get_historical_hl_lines(headers, inst_key, ist_now, spot=0.0):
     to_date = ist_now.strftime("%Y-%m-%d")
     from_daily = (ist_now - dt.timedelta(days=25)).strftime("%Y-%m-%d")
     from_weekly = (ist_now - dt.timedelta(days=60)).strftime("%Y-%m-%d")
@@ -129,6 +129,37 @@ def get_historical_hl_lines(headers, inst_key, ist_now):
             print(f"Candle error ({inst_key} {interval}): {e}")
         return []
 
+    d_c_10 = fetch_candles("day", from_daily, limit=10)
+    d_c = d_c_10[:5]
+    w_c = fetch_candles("week", from_weekly, limit=5)
+    m_c = fetch_candles("month", from_monthly, limit=5)
+
+    if d_c_10:
+        ranges = [float(c[2]) - float(c[3]) for c in d_c_10 if len(c) >= 4]
+        avg_range = round(sum(ranges) / len(ranges), 2) if ranges else 0.0
+    else:
+        avg_range = 0.0
+
+    # ચાલુ ભાવના 0.5% (અડધા ટકા) ની અંદર આવતા High/Low આગળ 🟢 મૂકશે
+    tol = spot * 0.005 if spot > 0 else 50.0
+    def fmt_val(val):
+        v = float(val)
+        if spot > 0 and v > 0 and abs(v - spot) <= tol:
+            return f"🟢 {v:.2f}"
+        return f"{v:.2f}"
+
+    lines = []
+    for i in range(5):
+        dh, dl = (d_c[i][2], d_c[i][3]) if i < len(d_c) else (0.0, 0.0)
+        wh, wl = (w_c[i][2], w_c[i][3]) if i < len(w_c) else (0.0, 0.0)
+        mh, ml = (m_c[i][2], m_c[i][3]) if i < len(m_c) else (0.0, 0.0)
+        line = (
+            f"D{i+1} H: {fmt_val(dh)} | L: {fmt_val(dl)} / "
+            f"W{i+1} H: {fmt_val(wh)} | L: {fmt_val(wl)} / "
+            f"M{i+1} H: {fmt_val(mh)} | L: {fmt_val(ml)}"
+        )
+        lines.append(line)
+    return lines, avg_range
     d_c_10 = fetch_candles("day", from_daily, limit=10)
     d_c = d_c_10[:5]
     w_c = fetch_candles("week", from_weekly, limit=5)
@@ -312,7 +343,7 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
     if df.empty:
         return None
 
-    hl_lines, avg_range = get_historical_hl_lines(headers, inst_key, ist_now)
+        hl_lines, avg_range = get_historical_hl_lines(headers, inst_key, ist_now, final_spot)
 
     df['STRIKE'] = pd.to_numeric(df['STRIKE'], errors='coerce')
     atm_pos = int((df['STRIKE'] - float(final_spot)).abs().idxmin()) if final_spot > 0 else len(df) // 2
