@@ -181,14 +181,17 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
         print(f"⚠️ Expiry not found for {stock_name}")
         return None
 
-    spot, net_change = 0.0, 0.0
+    spot, net_change, day_high, day_low = 0.0, 0.0, 0.0, 0.0
     try:
         q_resp = requests.get(URL_QUOTE, params={"instrument_key": inst_key}, headers=headers, timeout=15)
         if q_resp.status_code == 200:
             q_data = q_resp.json().get("data", {}) or {}
             for _, item in q_data.items():
                 spot = float(item.get("last_price", 0) or 0)
-                prev = float((item.get("ohlc", {}) or {}).get("close", 0) or item.get("close_price", 0) or 0)
+                ohlc = item.get("ohlc", {}) or {}
+                prev = float(ohlc.get("close", 0) or item.get("close_price", 0) or 0)
+                day_high = float(ohlc.get("high", 0) or 0)
+                day_low = float(ohlc.get("low", 0) or 0)
                 net_change = float(item.get("net_change", 0) or 0)
                 if net_change == 0 and spot > 0 and prev > 0:
                     net_change = spot - prev
@@ -320,6 +323,8 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
         "expiry_date": expiry_date,
         "final_spot": final_spot,
         "net_change": net_change,
+        "day_high": day_high,
+        "day_low": day_low,
         "df": df,
         "hl_lines": hl_lines,
         "atm_pos": atm_pos,
@@ -335,6 +340,8 @@ def prepare_stock_block(data, ist_now, offset=0):
     expiry_date = data["expiry_date"]
     final_spot = data["final_spot"]
     net_change = data["net_change"]
+    day_high = data["day_high"]
+    day_low = data["day_low"]
     df = data["df"]
     hl_lines = data["hl_lines"]
     atm_pos = data["atm_pos"]
@@ -351,7 +358,7 @@ def prepare_stock_block(data, ist_now, offset=0):
     sum_r2 = r9 + s_end - 1
 
     now_str = ist_now.strftime("%I:%M:%S %p")
-    change_str = f"{net_change:+.2f}"
+    range_str = f"{day_low:.2f} - {day_high:.2f}" if day_high > 0 else "0.00 - 0.00"
 
     near_df = df.iloc[s_start:s_end]
     today_call_chg = int(near_df['C_OI_Chg'].sum())
@@ -360,13 +367,13 @@ def prepare_stock_block(data, ist_now, offset=0):
     is_today_bullish = today_put_chg > today_call_chg
     today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
 
-    merges = [f"J{r5}:L{r5}"] + [f"B{r1 + i}:K{r1 + i}" for i in range(5)]
+    merges = [f"J{r5}:L{r5}"]
 
     updates = [
         {"range": f"A{r1}", "values": [[stock_name]]},
         {"range": f"A{r2}", "values": [[expiry_date]]},
-        {"range": f"A{r3}", "values": [[f"{float(final_spot):.2f}"]]},
-        {"range": f"A{r4}", "values": [[change_str]]},
+        {"range": f"A{r3}", "values": [[round(float(final_spot), 2)]]},
+        {"range": f"A{r4}", "values": [[round(float(net_change), 2)]]},
         {"range": f"B{r1}", "values": [[hl_lines[0]]]},
         {"range": f"B{r2}", "values": [[hl_lines[1]]]},
         {"range": f"B{r3}", "values": [[hl_lines[2]]]},
@@ -376,6 +383,8 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"R{r1}", "values": [[now_str]]},
         {"range": f"M{r3}", "values": [["Max Pain:"]]},
         {"range": f"N{r3}", "values": [[max_pain_val]]},
+        {"range": f"M{r4}", "values": [["Day Range:"]]},
+        {"range": f"N{r4}", "values": [[range_str]]},
         {"range": f"G{r5}", "values": [["Call Writing:"]]},
         {"range": f"I{r5}", "values": [[f"=SUM(I{sum_r1}:I{sum_r2})"]]},
         {"range": f"J{r5}", "values": [[f'=IF(M{r5}>I{r5}, "PUT WRITING (BULLISH)", "CALL WRITING (BEARISH)")']]},
@@ -401,17 +410,19 @@ def prepare_stock_block(data, ist_now, offset=0):
     dark_green_bg = {"red": 0.40, "green": 0.80, "blue": 0.55}
     bright_green_bg = {"red": 0.55, "green": 0.95, "blue": 0.65}
     mp_bg = {"red": 1.0, "green": 0.88, "blue": 0.65}
+    range_bg = {"red": 0.88, "green": 0.94, "blue": 1.0}
     hl_box_bg = {"red": 0.96, "green": 0.97, "blue": 0.99}
     banner_bg = green_bg if is_bullish else red_bg
     today_bg = green_bg if is_today_bullish else red_bg
 
     formats = [
         {"range": f"A{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER"}},
-        {"range": f"B{r1}:K{r5}", "format": {"backgroundColor": hl_box_bg, "textFormat": {"fontSize": 9, "bold": False}, "horizontalAlignment": "LEFT"}},
-        {"range": f"M{r3}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
+        {"range": f"B{r1}:B{r5}", "format": {"backgroundColor": hl_box_bg, "textFormat": {"fontSize": 9, "bold": False}, "horizontalAlignment": "LEFT"}},
+        {"range": f"M{r3}:M{r4}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
         {"range": f"N{r3}", "format": {"backgroundColor": mp_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"A{r3}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}}},
-        {"range": f"A{r4}", "format": {"backgroundColor": green_bg if net_change >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"N{r4}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"A{r3}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
+        {"range": f"A{r4}", "format": {"backgroundColor": green_bg if net_change >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "+0.00;-0.00;0.00"}}},
         {"range": f"G{r5}:N{r5}", "format": {"textFormat": {"bold": True}}},
         {"range": f"I{r5}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"M{r5}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
@@ -483,7 +494,13 @@ def run_fno():
     all_stocks_data.sort(key=lambda x: (x["is_bullish"], x["pcr_val"]), reverse=True)
 
     fno_sheet = get_or_create_tab("FNO_Stocks", rows="600", cols="25")
-    fno_sheet.clear()
+
+    # માત્ર જૂની વેલ્યુ સાફ થશે (તમારી કોલમની પહોળાઈ કે રો હાઈટ નહીં બદલાય!)
+    fno_sheet.batch_clear(["A1:W400"])
+    try:
+        fno_sheet.unmerge_cells("A1:W400")
+    except:
+        pass
 
     all_updates = []
     all_formats = []
@@ -507,12 +524,12 @@ def run_fno():
     if all_formats:
         fno_sheet.batch_format(all_formats)
 
-    try:
-        fno_sheet.columns_auto_resize(0, 21)
-    except:
-        pass
-
     save_prev_store(prev_store)
+    print("🎉 All FNO Stocks updated successfully without changing column widths!")
+
+if __name__ == "__main__":
+    run_fno()
+
     print("🎉 All FNO Stocks updated successfully in single batch!")
 
 if __name__ == "__main__":
