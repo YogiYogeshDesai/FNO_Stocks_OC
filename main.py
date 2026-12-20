@@ -343,7 +343,7 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
     if df.empty:
         return None
 
-        hl_lines, avg_range = get_historical_hl_lines(headers, inst_key, ist_now, final_spot)
+            hl_lines, avg_range = get_historical_hl_lines(headers, inst_key, ist_now, final_spot)
 
     df['STRIKE'] = pd.to_numeric(df['STRIKE'], errors='coerce')
     atm_pos = int((df['STRIKE'] - float(final_spot)).abs().idxmin()) if final_spot > 0 else len(df) // 2
