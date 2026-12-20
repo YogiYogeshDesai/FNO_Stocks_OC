@@ -114,24 +114,31 @@ URL_CANDLE = BASE_UPSTOX + "/historical-candle"
 
 def get_historical_hl_lines(headers, inst_key, ist_now):
     to_date = ist_now.strftime("%Y-%m-%d")
-    from_daily = (ist_now - dt.timedelta(days=20)).strftime("%Y-%m-%d")
+    from_daily = (ist_now - dt.timedelta(days=25)).strftime("%Y-%m-%d")
     from_weekly = (ist_now - dt.timedelta(days=60)).strftime("%Y-%m-%d")
     from_monthly = (ist_now - dt.timedelta(days=220)).strftime("%Y-%m-%d")
 
-    def fetch_candles(interval, f_date):
+    def fetch_candles(interval, f_date, limit=5):
         try:
             url = f"{URL_CANDLE}/{inst_key}/{interval}/{to_date}/{f_date}"
             r = requests.get(url, headers=headers, timeout=15)
             if r.status_code == 200:
                 candles = r.json().get("data", {}).get("candles", []) or []
-                return candles[:5]
+                return candles[:limit]
         except Exception as e:
             print(f"Candle error ({inst_key} {interval}): {e}")
         return []
 
-    d_c = fetch_candles("day", from_daily)
-    w_c = fetch_candles("week", from_weekly)
-    m_c = fetch_candles("month", from_monthly)
+    d_c_10 = fetch_candles("day", from_daily, limit=10)
+    d_c = d_c_10[:5]
+    w_c = fetch_candles("week", from_weekly, limit=5)
+    m_c = fetch_candles("month", from_monthly, limit=5)
+
+    if d_c_10:
+        ranges = [float(c[2]) - float(c[3]) for c in d_c_10 if len(c) >= 4]
+        avg_range = round(sum(ranges) / len(ranges), 2) if ranges else 0.0
+    else:
+        avg_range = 0.0
 
     lines = []
     for i in range(5):
@@ -144,7 +151,7 @@ def get_historical_hl_lines(headers, inst_key, ist_now):
             f"M{i+1} H: {mh:.2f} | L: {ml:.2f}"
         )
         lines.append(line)
-    return lines
+    return lines, avg_range
 
 def calculate_max_pain(df):
     if df.empty:
@@ -305,7 +312,7 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
     if df.empty:
         return None
 
-    hl_lines = get_historical_hl_lines(headers, inst_key, ist_now)
+    hl_lines, avg_range = get_historical_hl_lines(headers, inst_key, ist_now)
 
     df['STRIKE'] = pd.to_numeric(df['STRIKE'], errors='coerce')
     atm_pos = int((df['STRIKE'] - float(final_spot)).abs().idxmin()) if final_spot > 0 else len(df) // 2
@@ -325,6 +332,7 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
         "net_change": net_change,
         "day_high": day_high,
         "day_low": day_low,
+        "avg_range": avg_range,
         "df": df,
         "hl_lines": hl_lines,
         "atm_pos": atm_pos,
@@ -342,6 +350,7 @@ def prepare_stock_block(data, ist_now, offset=0):
     net_change = data["net_change"]
     day_high = data["day_high"]
     day_low = data["day_low"]
+    avg_range = data["avg_range"]
     df = data["df"]
     hl_lines = data["hl_lines"]
     atm_pos = data["atm_pos"]
@@ -359,6 +368,7 @@ def prepare_stock_block(data, ist_now, offset=0):
 
     now_str = ist_now.strftime("%I:%M:%S %p")
     range_str = f"{day_low:.2f} - {day_high:.2f}" if day_high > 0 else "0.00 - 0.00"
+    today_rng_val = round(day_high - day_low, 2) if day_high > 0 else 0.0
 
     near_df = df.iloc[s_start:s_end]
     today_call_chg = int(near_df['C_OI_Chg'].sum())
@@ -374,6 +384,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"A{r2}", "values": [[expiry_date]]},
         {"range": f"A{r3}", "values": [[round(float(final_spot), 2)]]},
         {"range": f"A{r4}", "values": [[round(float(net_change), 2)]]},
+        {"range": f"A{r5}", "values": [[f"Avg:{avg_range:.2f} | {today_rng_val:.2f}"]]},
         {"range": f"B{r1}", "values": [[hl_lines[0]]]},
         {"range": f"B{r2}", "values": [[hl_lines[1]]]},
         {"range": f"B{r3}", "values": [[hl_lines[2]]]},
@@ -423,6 +434,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"N{r4}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"A{r3}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
         {"range": f"A{r4}", "format": {"backgroundColor": green_bg if net_change >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "+0.00;-0.00;0.00"}}},
+        {"range": f"A{r5}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
         {"range": f"G{r5}:N{r5}", "format": {"textFormat": {"bold": True}}},
         {"range": f"I{r5}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"M{r5}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
@@ -493,9 +505,12 @@ def run_fno():
 
     all_stocks_data.sort(key=lambda x: (x["is_bullish"], x["pcr_val"]), reverse=True)
 
+    if not all_stocks_data:
+        print("⚠️ No stock data fetched (Token expired or Market closed). Keeping old sheet data.")
+        return
+
     fno_sheet = get_or_create_tab("FNO_Stocks", rows="600", cols="25")
 
-    # માત્ર જૂની વેલ્યુ સાફ થશે (તમારી કોલમની પહોળાઈ કે રો હાઈટ નહીં બદલાય!)
     fno_sheet.batch_clear(["A1:W400"])
     try:
         fno_sheet.unmerge_cells("A1:W400")
@@ -525,12 +540,7 @@ def run_fno():
         fno_sheet.batch_format(all_formats)
 
     save_prev_store(prev_store)
-    print("🎉 All FNO Stocks updated successfully without changing column widths!")
-
-if __name__ == "__main__":
-    run_fno()
-
-    print("🎉 All FNO Stocks updated successfully in single batch!")
+    print("🎉 All FNO Stocks updated successfully!")
 
 if __name__ == "__main__":
     run_fno()
