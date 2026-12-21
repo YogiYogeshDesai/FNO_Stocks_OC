@@ -383,54 +383,6 @@ def prepare_stock_block(data, ist_now, offset=0):
 
     is_today_bullish = today_put_chg > today_call_chg
     today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
-        is_today_bullish = today_put_chg > today_call_chg
-    today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
-
-    # 1. પહેલા કલર વેરિયેબલ્સ ડિફાઇન કરો
-    red_bg = {"red": 0.96, "green": 0.80, "blue": 0.80}
-    green_bg = {"red": 0.72, "green": 0.88, "blue": 0.80}
-    dark_red_bg = {"red": 0.90, "green": 0.45, "blue": 0.45}
-    dark_green_bg = {"red": 0.40, "green": 0.80, "blue": 0.55}
-    bright_green_bg = {"red": 0.55, "green": 0.95, "blue": 0.65}
-    mp_bg = {"red": 1.0, "green": 0.88, "blue": 0.65}
-    range_bg = {"red": 0.88, "green": 0.94, "blue": 1.0}
-    hl_box_bg = {"red": 0.96, "green": 0.97, "blue": 0.99}
-    banner_bg = green_bg if is_bullish else red_bg
-    today_bg = green_bg if is_today_bullish else red_bg
-
-    # 2. હવે Support & Resistance + Breakout Alert Logic મૂકો
-    max_c_idx = int(df['C_OI'].idxmax())
-    max_p_idx = int(df['P_OI'].idxmax())
-
-    res_strike = df.loc[max_c_idx, 'STRIKE']
-    sup_strike = df.loc[max_p_idx, 'STRIKE']
-    res_oi_chg = df.loc[max_c_idx, 'C_OI_Chg']
-    sup_oi_chg = df.loc[max_p_idx, 'P_OI_Chg']
-
-    res_disp = int(res_strike) if float(res_strike).is_integer() else res_strike
-    sup_disp = int(sup_strike) if float(sup_strike).is_integer() else sup_strike
-
-    if final_spot >= res_strike:
-        if res_oi_chg < 0:
-            alert_text = f"🚀 RES BREAKOUT ({res_disp}) + CALL UNWIND"
-        else:
-            alert_text = f"🚀 RES BREAKOUT ({res_disp})"
-        alert_bg = bright_green_bg
-    elif final_spot <= sup_strike:
-        if sup_oi_chg < 0:
-            alert_text = f"🔻 SUP BREAKDOWN ({sup_disp}) + PUT UNWIND"
-        else:
-            alert_text = f"🔻 SUP BREAKDOWN ({sup_disp})"
-        alert_bg = dark_red_bg
-    elif final_spot >= res_strike * 0.997 and res_oi_chg < 0:
-        alert_text = f"⚠️ RES {res_disp} WEAK (Call Unwind)"
-        alert_bg = {"red": 0.85, "green": 0.98, "blue": 0.85}
-    elif final_spot <= sup_strike * 1.003 and sup_oi_chg < 0:
-        alert_text = f"⚠️ SUP {sup_disp} WEAK (Put Unwind)"
-        alert_bg = {"red": 1.0, "green": 0.88, "blue": 0.88}
-    else:
-        alert_text = "⏳ IN RANGE (No Breakout)"
-        alert_bg = {"red": 0.94, "green": 0.94, "blue": 0.94}
 
     merges = [f"J{r5}:L{r5}"]
 
@@ -453,7 +405,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"N{r4}", "values": [[range_str]]},
         {"range": f"G{r5}", "values": [["Call Writing:"]]},
         {"range": f"I{r5}", "values": [[f"=SUM(I{sum_r1}:I{sum_r2})"]]},
-        {"range": f"J{r5}", "values": [[f'="SUP: " & INDEX(K{r9}:K{last_row}, MATCH(MAX(M{r9}:M{last_row}), M{r9}:M{last_row}, 0)) & " | RES: " & INDEX(K{r9}:K{last_row}, MATCH(MAX(I{r9}:I{last_row}), I{r9}:I{last_row}, 0))']]},
+        {"range": f"J{r5}", "values": [[f'=IF(M{r5}>I{r5}, "PUT WRITING (BULLISH)", "CALL WRITING (BEARISH)")']]},
         {"range": f"M{r5}", "values": [[f"=SUM(M{sum_r1}:M{sum_r2})"]]},
         {"range": f"N{r5}", "values": [["Put Writing:"]]},
         {"range": f"K{r6}", "values": [["PCR"]]},
@@ -539,10 +491,10 @@ def prepare_stock_block(data, ist_now, offset=0):
     return updates, formats, merges
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
-    #mins = ist_now.hour * 60 + ist_now.minute
-    #if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
-        #print("⏸️ Market closed. Skipping FNO update.")
-        #return
+    mins = ist_now.hour * 60 + ist_now.minute
+    if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
+        print("⏸️ Market closed. Skipping FNO update.")
+        return
 
     token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
     if not token:
