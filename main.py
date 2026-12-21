@@ -405,7 +405,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"N{r4}", "values": [[range_str]]},
         {"range": f"G{r5}", "values": [["Call Writing:"]]},
         {"range": f"I{r5}", "values": [[f"=SUM(I{sum_r1}:I{sum_r2})"]]},
-        {"range": f"J{r5}", "values": [[f'=IF(M{r5}>I{r5}, "PUT WRITING (BULLISH)", "CALL WRITING (BEARISH)")']]},
+        {"range": f"J{r5}", "values": [[f'="SUP: " & INDEX(K{r9}:K{last_row}, MATCH(MAX(M{r9}:M{last_row}), M{r9}:M{last_row}, 0)) & " | RES: " & INDEX(K{r9}:K{last_row}, MATCH(MAX(I{r9}:I{last_row}), I{r9}:I{last_row}, 0))']]},
         {"range": f"M{r5}", "values": [[f"=SUM(M{sum_r1}:M{sum_r2})"]]},
         {"range": f"N{r5}", "values": [["Put Writing:"]]},
         {"range": f"K{r6}", "values": [["PCR"]]},
