@@ -383,7 +383,41 @@ def prepare_stock_block(data, ist_now, offset=0):
 
     is_today_bullish = today_put_chg > today_call_chg
     today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
+        # --- Support & Resistance + Breakout Alert Logic ---
+    max_c_idx = int(df['C_OI'].idxmax())
+    max_p_idx = int(df['P_OI'].idxmax())
 
+    res_strike = df.loc[max_c_idx, 'STRIKE']
+    sup_strike = df.loc[max_p_idx, 'STRIKE']
+    res_oi_chg = df.loc[max_c_idx, 'C_OI_Chg']
+    sup_oi_chg = df.loc[max_p_idx, 'P_OI_Chg']
+
+    res_disp = int(res_strike) if float(res_strike).is_integer() else res_strike
+    sup_disp = int(sup_strike) if float(sup_strike).is_integer() else sup_strike
+
+    # 1. Price Breakout / Breakdown Check
+    if final_spot >= res_strike:
+        if res_oi_chg < 0:
+            alert_text = f"🚀 RES BREAKOUT ({res_disp}) + CALL UNWIND"
+        else:
+            alert_text = f"🚀 RES BREAKOUT ({res_disp})"
+        alert_bg = bright_green_bg
+    elif final_spot <= sup_strike:
+        if sup_oi_chg < 0:
+            alert_text = f"🔻 SUP BREAKDOWN ({sup_disp}) + PUT UNWIND"
+        else:
+            alert_text = f"🔻 SUP BREAKDOWN ({sup_disp})"
+        alert_bg = dark_red_bg
+    # 2. Near Breakout / Weakening Wall Check (0.3% ની રેન્જમાં અથવા OI ઘટતો હોય ત્યારે)
+    elif final_spot >= res_strike * 0.997 and res_oi_chg < 0:
+        alert_text = f"⚠️ RES {res_disp} WEAK (Call Unwind)"
+        alert_bg = {"red": 0.85, "green": 0.98, "blue": 0.85}
+    elif final_spot <= sup_strike * 1.003 and sup_oi_chg < 0:
+        alert_text = f"⚠️ SUP {sup_disp} WEAK (Put Unwind)"
+        alert_bg = {"red": 1.0, "green": 0.88, "blue": 0.88}
+    else:
+        alert_text = "⏳ IN RANGE (No Breakout)"
+        alert_bg = {"red": 0.94, "green": 0.94, "blue": 0.94}
     merges = [f"J{r5}:L{r5}"]
 
     updates = [
