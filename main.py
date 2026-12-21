@@ -383,7 +383,22 @@ def prepare_stock_block(data, ist_now, offset=0):
 
     is_today_bullish = today_put_chg > today_call_chg
     today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
-        # --- Support & Resistance + Breakout Alert Logic ---
+        is_today_bullish = today_put_chg > today_call_chg
+    today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
+
+    # 1. પહેલા કલર વેરિયેબલ્સ ડિફાઇન કરો
+    red_bg = {"red": 0.96, "green": 0.80, "blue": 0.80}
+    green_bg = {"red": 0.72, "green": 0.88, "blue": 0.80}
+    dark_red_bg = {"red": 0.90, "green": 0.45, "blue": 0.45}
+    dark_green_bg = {"red": 0.40, "green": 0.80, "blue": 0.55}
+    bright_green_bg = {"red": 0.55, "green": 0.95, "blue": 0.65}
+    mp_bg = {"red": 1.0, "green": 0.88, "blue": 0.65}
+    range_bg = {"red": 0.88, "green": 0.94, "blue": 1.0}
+    hl_box_bg = {"red": 0.96, "green": 0.97, "blue": 0.99}
+    banner_bg = green_bg if is_bullish else red_bg
+    today_bg = green_bg if is_today_bullish else red_bg
+
+    # 2. હવે Support & Resistance + Breakout Alert Logic મૂકો
     max_c_idx = int(df['C_OI'].idxmax())
     max_p_idx = int(df['P_OI'].idxmax())
 
@@ -395,7 +410,6 @@ def prepare_stock_block(data, ist_now, offset=0):
     res_disp = int(res_strike) if float(res_strike).is_integer() else res_strike
     sup_disp = int(sup_strike) if float(sup_strike).is_integer() else sup_strike
 
-    # 1. Price Breakout / Breakdown Check
     if final_spot >= res_strike:
         if res_oi_chg < 0:
             alert_text = f"🚀 RES BREAKOUT ({res_disp}) + CALL UNWIND"
@@ -408,7 +422,6 @@ def prepare_stock_block(data, ist_now, offset=0):
         else:
             alert_text = f"🔻 SUP BREAKDOWN ({sup_disp})"
         alert_bg = dark_red_bg
-    # 2. Near Breakout / Weakening Wall Check (0.3% ની રેન્જમાં અથવા OI ઘટતો હોય ત્યારે)
     elif final_spot >= res_strike * 0.997 and res_oi_chg < 0:
         alert_text = f"⚠️ RES {res_disp} WEAK (Call Unwind)"
         alert_bg = {"red": 0.85, "green": 0.98, "blue": 0.85}
@@ -418,6 +431,7 @@ def prepare_stock_block(data, ist_now, offset=0):
     else:
         alert_text = "⏳ IN RANGE (No Breakout)"
         alert_bg = {"red": 0.94, "green": 0.94, "blue": 0.94}
+
     merges = [f"J{r5}:L{r5}"]
 
     updates = [
