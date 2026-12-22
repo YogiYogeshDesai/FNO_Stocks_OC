@@ -540,11 +540,12 @@ def run_fno():
         all_merges.extend(m)
         print(f"✅ #{idx+1} {s_data['stock_name']} ({'BULLISH' if s_data['is_bullish'] else 'BEARISH'} | PCR={s_data['pcr_val']})")
 
-    for m_range in all_merges:
-        try:
-            fno_sheet.merge_cells(m_range)
-        except:
-            pass
+        if all_merges:
+        merge_reqs = []
+        for m_range in all_merges:
+            grid_range = gspread.utils.a1_range_to_grid_range(m_range, fno_sheet.id)
+            merge_reqs.append({"mergeCells": {"range": grid_range, "mergeType": "MERGE_ALL"}})
+        fno_spreadsheet.batch_update({"requests": merge_reqs})
 
     if all_updates:
         fno_sheet.batch_update(all_updates, value_input_option="USER_ENTERED")
