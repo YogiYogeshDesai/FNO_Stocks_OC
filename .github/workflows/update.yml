@@ -1,11 +1,13 @@
 name: FNO Stocks Option Chain Update
 
 on:
-  schedule:
-    - cron: '45,50,55 3 * * 1-5'
-    - cron: '*/5 4-9 * * 1-5'
-    - cron: '0,5,10,15,20,25,30 10 * * 1-5'
   workflow_dispatch:
+    inputs:
+      force_run:
+        description: 'Force Run (માર્કેટ બંધ હોય ત્યારે પણ ચલાવો)'
+        required: false
+        default: 'false'
+        type: boolean
 
 jobs:
   update:
@@ -25,4 +27,5 @@ jobs:
       - name: Run main.py
         env:
           GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
+          FORCE_RUN: ${{ github.event.inputs.force_run }}
         run: python main.py
