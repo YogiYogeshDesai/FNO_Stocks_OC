@@ -5,7 +5,7 @@ import pandas as pd
 import pytz
 
 # ====== CONFIG ======
-JSON_KEY_FILE = "gifted-kit-464813-m4.json"
+JSON_KEY_FILE = "upstox-to-python090725-2820fd213f5f.json"
 
 SOURCE_SHEET_NAME = "yogi_3000"
 SOURCE_TAB_NAME = "Dashboard"
