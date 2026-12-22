@@ -15,7 +15,7 @@ TOKEN_TAB_NAME = "CurrentExp.Dec15"
 TOKEN_CELL = "B1"
 
 FNO_SHEET_NAME = "Upstox_FNO_Stocks"
-FNO_LIVE_TAB_NAME = "Upstox_FNO_Stocks"  # તમારા સ્ક્રીનશોટ મુજબની પહેલી ટેબ
+FNO_LIVE_TAB_NAME = "FNO_LIVE_TAB_NAME"  # તમારા સ્ક્રીનશોટ મુજબની પહેલી ટેબ
 PREV_DATA_TAB_NAME = "FNO_PrevDay_Backup"  # બેકઅપ ટેબ
 # ====================
 
