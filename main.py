@@ -381,8 +381,55 @@ def prepare_stock_block(data, ist_now, offset=0):
     today_call_chg = int(near_df['C_OI_Chg'].sum())
     today_put_chg = int(near_df['P_OI_Chg'].sum())
 
-    is_today_bullish = today_put_chg > today_call_chg
+        is_today_bullish = today_put_chg > today_call_chg
     today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
+
+    # 1. પહેલા કલર વેરિયેબલ્સ ડિફાઇન કરો
+    red_bg = {"red": 0.96, "green": 0.80, "blue": 0.80}
+    green_bg = {"red": 0.72, "green": 0.88, "blue": 0.80}
+    dark_red_bg = {"red": 0.90, "green": 0.45, "blue": 0.45}
+    dark_green_bg = {"red": 0.40, "green": 0.80, "blue": 0.55}
+    bright_green_bg = {"red": 0.55, "green": 0.95, "blue": 0.65}
+    mp_bg = {"red": 1.0, "green": 0.88, "blue": 0.65}
+    range_bg = {"red": 0.88, "green": 0.94, "blue": 1.0}
+    hl_box_bg = {"red": 0.96, "green": 0.97, "blue": 0.99}
+    banner_bg = green_bg if is_bullish else red_bg
+    today_bg = green_bg if is_today_bullish else red_bg
+
+    # 2. હવે Support & Resistance + Breakout Alert Logic મૂકો
+    max_c_idx = int(df['C_OI'].idxmax())
+    max_p_idx = int(df['P_OI'].idxmax())
+
+    res_strike = df.loc[max_c_idx, 'STRIKE']
+    sup_strike = df.loc[max_p_idx, 'STRIKE']
+    res_oi_chg = df.loc[max_c_idx, 'C_OI_Chg']
+    sup_oi_chg = df.loc[max_p_idx, 'P_OI_Chg']
+
+    res_disp = int(res_strike) if float(res_strike).is_integer() else res_strike
+    sup_disp = int(sup_strike) if float(sup_strike).is_integer() else sup_strike
+
+    if final_spot >= res_strike:
+        if res_oi_chg < 0:
+            alert_text = f"🚀 RES BREAKOUT ({res_disp}) + CALL UNWIND"
+        else:
+            alert_text = f"🚀 RES BREAKOUT ({res_disp})"
+        alert_bg = bright_green_bg
+    elif final_spot <= sup_strike:
+        if sup_oi_chg < 0:
+            alert_text = f"🔻 SUP BREAKDOWN ({sup_disp}) + PUT UNWIND"
+        else:
+            alert_text = f"🔻 SUP BREAKDOWN ({sup_disp})"
+        alert_bg = dark_red_bg
+    elif final_spot >= res_strike * 0.997 and res_oi_chg < 0:
+        alert_text = f"⚠️ RES {res_disp} WEAK (Call Unwind)"
+        alert_bg = {"red": 0.85, "green": 0.98, "blue": 0.85}
+    elif final_spot <= sup_strike * 1.003 and sup_oi_chg < 0:
+        alert_text = f"⚠️ SUP {sup_disp} WEAK (Put Unwind)"
+        alert_bg = {"red": 1.0, "green": 0.88, "blue": 0.88}
+    else:
+        alert_text = "⏳ IN RANGE (No Breakout)"
+        alert_bg = {"red": 0.94, "green": 0.94, "blue": 0.94}
+
 
     merges = [f"J{r5}:L{r5}"]
 
@@ -422,16 +469,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()}
     ]
 
-    red_bg = {"red": 0.96, "green": 0.80, "blue": 0.80}
-    green_bg = {"red": 0.72, "green": 0.88, "blue": 0.80}
-    dark_red_bg = {"red": 0.90, "green": 0.45, "blue": 0.45}
-    dark_green_bg = {"red": 0.40, "green": 0.80, "blue": 0.55}
-    bright_green_bg = {"red": 0.55, "green": 0.95, "blue": 0.65}
-    mp_bg = {"red": 1.0, "green": 0.88, "blue": 0.65}
-    range_bg = {"red": 0.88, "green": 0.94, "blue": 1.0}
-    hl_box_bg = {"red": 0.96, "green": 0.97, "blue": 0.99}
-    banner_bg = green_bg if is_bullish else red_bg
-    today_bg = green_bg if is_today_bullish else red_bg
+
 
     formats = [
         {"range": f"A{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER"}},
