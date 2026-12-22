@@ -338,7 +338,9 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
         "s_start": s_start, "s_end": s_end, "near_call_oi": near_call_oi,
         "near_put_oi": near_put_oi, "is_bullish": is_bullish, "pcr_val": pcr_val
     }
-def prepare_stock_block(data, ist_now, offset=0):
+
+
+    def prepare_stock_block(data, ist_now, offset=0):
     stock_name = data["stock_name"]
     expiry_date = data["expiry_date"]
     final_spot = data["final_spot"]
@@ -408,24 +410,9 @@ def prepare_stock_block(data, ist_now, offset=0):
     else:
         alert_text = "⏳ IN RANGE (No Breakout)"
         alert_bg = {"red": 0.94, "green": 0.94, "blue": 0.94}
-        merges = [
-        f"J{r5}:L{r5}",
-        f"O{r7}:R{r7}",
-        f"N{r4}:O{r4}",
-        f"P{r1}:Q{r1}",
-        f"R{r1}:S{r1}",
-        f"N{r6}:O{r6}",
-        f"R{r6}:U{r6}"
-    ]
-
-        merges = [
-        f"J{r5}:L{r5}",
-        f"O{r7}:R{r7}",
-        f"N{r4}:O{r4}",
-        f"P{r1}:Q{r1}",
-        f"R{r1}:S{r1}",
-        f"N{r6}:O{r6}",
-        f"R{r6}:U{r6}"
+    merges = [
+        f"J{r5}:L{r5}", f"O{r7}:R{r7}", f"N{r4}:O{r4}",
+        f"P{r1}:Q{r1}", f"R{r1}:S{r1}", f"N{r6}:O{r6}", f"R{r6}:U{r6}"
     ]
 
     updates = [
@@ -464,6 +451,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"U{r7}", "values": [[f"=SUM(U{r9}:U{last_row})"]]},
         {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()}
     ]
+
     formats = [
         {"range": f"A{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER"}},
         {"range": f"B{r1}:B{r5}", "format": {"backgroundColor": hl_box_bg, "textFormat": {"fontSize": 9, "bold": False}, "horizontalAlignment": "LEFT"}},
@@ -494,7 +482,6 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"Q{r9}:S{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}}
     ]
 
-    ]
     atm_row_num = r9 + atm_pos
     formats.append({"range": f"A{atm_row_num}:U{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
     formats.append({"range": f"K{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True, "fontSize": 12}}})
@@ -521,6 +508,7 @@ def prepare_stock_block(data, ist_now, offset=0):
             formats.append({"range": f"U{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
 
     return updates, formats, merges
+
 
     atm_row_num = r9 + atm_pos
     formats.append({"range": f"A{atm_row_num}:U{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
