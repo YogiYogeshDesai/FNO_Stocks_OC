@@ -497,7 +497,8 @@ def prepare_stock_block(data, ist_now, offset=0):
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
     mins = ist_now.hour * 60 + ist_now.minute
-    if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
+    force_run = os.environ.get("FORCE_RUN", "false").lower() == "true"
+    if not force_run and (ist_now.weekday() >= 5 or mins < 540 or mins > 945):
         print("⏸️ Market closed. Skipping FNO update.")
         return
     token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
@@ -536,6 +537,11 @@ def run_fno():
     if all_formats:
         fno_sheet.batch_format(all_formats)
     save_prev_store(prev_store)
+    print("🎉 All FNO Stocks updated successfully!")
+
+if __name__ == "__main__":
+    run_fno()
+
     print("🎉 All FNO Stocks updated successfully!")
 
 if __name__ == "__main__":
