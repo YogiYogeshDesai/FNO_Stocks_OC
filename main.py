@@ -501,12 +501,96 @@ def prepare_stock_block(data, ist_now, offset=0):
 
     return updates, formats, merges
 
+    atm_row_num = r9 + atm_pos
+    formats.append({"range": f"A{atm_row_num}:U{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
+    formats.append({"range": f"K{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True, "fontSize": 12}}})
+    formats.append({"range": f"I{r9 + max_c_idx}", "format": {"backgroundColor": dark_red_bg, "textFormat": {"bold": True}}})
+    formats.append({"range": f"M{r9 + max_p_idx}", "format": {"backgroundColor": dark_green_bg, "textFormat": {"bold": True}}})
+
+    for idx, row in df.iterrows():
+        curr_r = r9 + idx
+        if row['C_OI_Chg'] < 0:
+            formats.append({"range": f"G{curr_r}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}}})
+        elif row['C_OI_Chg'] > 0:
+            formats.append({"range": f"G{curr_r}", "format": {"backgroundColor": red_bg}})
+        if row['P_OI_Chg'] > 0:
+            formats.append({"range": f"O{curr_r}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}}})
+        elif row['P_OI_Chg'] < 0:
+            formats.append({"range": f"O{curr_r}", "format": {"backgroundColor": red_bg}})
+        if row['C_PrevHigh'] > 0 and row['C_LTP'] > row['C_PrevHigh']:
+            formats.append({"range": f"J{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+        if row['C_PrevVol'] > 0 and row['C_Vol'] > row['C_PrevVol']:
+            formats.append({"range": f"A{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+        if row['P_PrevHigh'] > 0 and row['P_LTP'] > row['P_PrevHigh']:
+            formats.append({"range": f"L{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+        if row['P_PrevVol'] > 0 and row['P_Vol'] > row['P_PrevVol']:
+            formats.append({"range": f"U{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+
+    return updates, formats, merges
+
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
     #mins = ist_now.hour * 60 + ist_now.minute
     #if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
         #print("⏸️ Market closed. Skipping FNO update.")
         #return
+
+    token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
+    if not token:
+        print("❌ B1 માં access_token નથી.")
+        return
+
+    headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+    prev_store = load_prev_store()
+
+    all_stocks_data = []
+    for stock_name, inst_key in STOCKS.items():
+        s_data = fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store)
+        if s_data:
+            all_stocks_data.append(s_data)
+
+    all_stocks_data.sort(key=lambda x: (x["is_bullish"], x["pcr_val"]), reverse=True)
+
+    if not all_stocks_data:
+        print("⚠️ No stock data fetched (Token expired or Market closed). Keeping old sheet data.")
+        return
+
+    fno_sheet = get_or_create_tab("FNO_Stocks", rows="600", cols="25")
+
+    fno_sheet.batch_clear(["A1:W400"])
+    try:
+        fno_sheet.unmerge_cells("A1:W400")
+    except:
+        pass
+
+    all_updates = []
+    all_formats = []
+    all_merges = []
+
+    for idx, s_data in enumerate(all_stocks_data):
+        u, f, m = prepare_stock_block(s_data, ist_now, offset=idx * 21)
+        all_updates.extend(u)
+        all_formats.extend(f)
+        all_merges.extend(m)
+        print(f"✅ #{idx+1} {s_data['stock_name']} ({'BULLISH' if s_data['is_bullish'] else 'BEARISH'} | PCR={s_data['pcr_val']})")
+
+    for m_range in all_merges:
+        try:
+            fno_sheet.merge_cells(m_range)
+        except:
+            pass
+
+    if all_updates:
+        fno_sheet.batch_update(all_updates, value_input_option="USER_ENTERED")
+    if all_formats:
+        fno_sheet.batch_format(all_formats)
+
+    save_prev_store(prev_store)
+    print("🎉 All FNO Stocks updated successfully!")
+
+if __name__ == "__main__":
+    run_fno()
+
 
     token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
     if not token:
