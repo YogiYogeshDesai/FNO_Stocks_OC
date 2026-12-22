@@ -408,7 +408,25 @@ def prepare_stock_block(data, ist_now, offset=0):
     else:
         alert_text = "⏳ IN RANGE (No Breakout)"
         alert_bg = {"red": 0.94, "green": 0.94, "blue": 0.94}
-    merges = [f"J{r5}:L{r5}", f"O{r7}:R{r7}"]
+        merges = [
+        f"J{r5}:L{r5}",
+        f"O{r7}:R{r7}",
+        f"N{r4}:O{r4}",
+        f"P{r1}:Q{r1}",
+        f"R{r1}:S{r1}",
+        f"N{r6}:O{r6}",
+        f"R{r6}:U{r6}"
+    ]
+
+        merges = [
+        f"J{r5}:L{r5}",
+        f"O{r7}:R{r7}",
+        f"N{r4}:O{r4}",
+        f"P{r1}:Q{r1}",
+        f"R{r1}:S{r1}",
+        f"N{r6}:O{r6}",
+        f"R{r6}:U{r6}"
+    ]
 
     updates = [
         {"range": f"A{r1}", "values": [[stock_name]]},
@@ -421,7 +439,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"B{r3}", "values": [[hl_lines[2]]]},
         {"range": f"B{r4}", "values": [[hl_lines[3]]]},
         {"range": f"B{r5}", "values": [[hl_lines[4]]]},
-        {"range": f"Q{r1}", "values": [["Last Update:"]]},
+        {"range": f"P{r1}", "values": [["Last Update:"]]},
         {"range": f"R{r1}", "values": [[now_str]]},
         {"range": f"M{r3}", "values": [["Max Pain:"]]},
         {"range": f"N{r3}", "values": [[max_pain_val]]},
@@ -434,7 +452,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"N{r5}", "values": [["Put Writing:"]]},
         {"range": f"K{r6}", "values": [["PCR"]]},
         {"range": f"M{r6}", "values": [[f"=IFERROR(ROUND(M{r5}/I{r5}, 2), 0)"]]},
-        {"range": f"O{r6}", "values": [["Today OI Chg:"]]},
+        {"range": f"N{r6}", "values": [["Today OI Chg:"]]},
         {"range": f"P{r6}", "values": [[f"{today_call_chg:+}"]]},
         {"range": f"Q{r6}", "values": [[f"{today_put_chg:+}"]]},
         {"range": f"R{r6}", "values": [[today_trend_text]]},
@@ -446,13 +464,14 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"U{r7}", "values": [[f"=SUM(U{r9}:U{last_row})"]]},
         {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()}
     ]
-
     formats = [
         {"range": f"A{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER"}},
         {"range": f"B{r1}:B{r5}", "format": {"backgroundColor": hl_box_bg, "textFormat": {"fontSize": 9, "bold": False}, "horizontalAlignment": "LEFT"}},
+        {"range": f"P{r1}:Q{r1}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
+        {"range": f"R{r1}:S{r1}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"M{r3}:M{r4}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
         {"range": f"N{r3}", "format": {"backgroundColor": mp_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"N{r4}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"N{r4}:O{r4}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"A{r3}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
         {"range": f"A{r4}", "format": {"backgroundColor": green_bg if net_change >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "+0.00;-0.00;0.00"}}},
         {"range": f"A{r5}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
@@ -463,16 +482,18 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"A{r7}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"O{r7}:R{r7}", "format": {"backgroundColor": alert_bg, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER"}},
         {"range": f"U{r7}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"O{r6}", "format": {"textFormat": {"bold": True}}},
+        {"range": f"N{r6}:O{r6}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
         {"range": f"P{r6}", "format": {"backgroundColor": red_bg if today_call_chg >= 0 else green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"Q{r6}", "format": {"backgroundColor": green_bg if today_put_chg >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"R{r6}", "format": {"backgroundColor": today_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-        {"range": f"A{r8}:U{r8}", "format": {"backgroundColor": {"red": 0.92, "green": 0.92, "blue": 0.92}, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"R{r6}:U{r6}", "format": {"backgroundColor": today_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+        {"range": f"A{r8}:U{r8}", "format": {"backgroundColor": {"red": 0.92, "green": 0.92, "blue": 0.92}, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER", "wrapStrategy": "WRAP"}},
         {"range": f"K{r9}:K{last_row}", "format": {"textFormat": {"bold": True, "fontSize": 12}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
         {"range": f"C{r9}:E{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
         {"range": f"J{r9}:J{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
         {"range": f"L{r9}:L{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
         {"range": f"Q{r9}:S{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}}
+    ]
+
     ]
     atm_row_num = r9 + atm_pos
     formats.append({"range": f"A{atm_row_num}:U{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
