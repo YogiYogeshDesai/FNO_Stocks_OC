@@ -39,7 +39,6 @@ client = gspread.authorize(creds)
 
 token_sheet = client.open(TOKEN_SHEET_NAME).worksheet(TOKEN_TAB_NAME)
 fno_spreadsheet = client.open(FNO_SHEET_NAME)
-
 def get_or_create_tab(tab_title, rows="600", cols="25"):
     try:
         return fno_spreadsheet.worksheet(tab_title)
@@ -63,6 +62,7 @@ PREV_HEADERS = [
     "c_today_vol", "c_today_high", "c_today_low", "c_today_last",
     "p_today_vol", "p_today_high", "p_today_low", "p_today_last"
 ]
+
 def load_prev_store():
     vals = prev_data_sheet.get_all_values()
     store = {}
@@ -88,7 +88,6 @@ def load_prev_store():
                 except ValueError:
                     continue
     return store
-
 def save_prev_store(store):
     rows = [PREV_HEADERS]
     for key in sorted(store.keys()):
@@ -106,6 +105,7 @@ def save_prev_store(store):
     prev_data_sheet.batch_format([
         {"range": "C7:U7", "format": {"backgroundColor": {"red": 0.92, "green": 0.92, "blue": 0.92}, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}}
     ])
+
 BASE_UPSTOX = "https:" + "//api." + "upstox." + "com/v2"
 URL_CONTRACT = BASE_UPSTOX + "/option/contract"
 URL_CHAIN = BASE_UPSTOX + "/option/chain"
@@ -159,7 +159,6 @@ def get_historical_hl_lines(headers, inst_key, ist_now, spot=0.0):
         )
         lines.append(line)
     return lines, avg_range
-
 def calculate_max_pain(df):
     if df.empty:
         return 0
@@ -189,6 +188,7 @@ def get_nearest_expiry(headers, inst_key, ist_now):
     except Exception as e:
         print(f"Expiry error ({inst_key}): {e}")
     return None
+
 def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
     expiry_date = get_nearest_expiry(headers, inst_key, ist_now)
     if not expiry_date:
@@ -242,7 +242,6 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
 
     today_str = ist_now.strftime("%Y-%m-%d")
     rows = []
-
     for item in oc_filtered:
         strike = float(item.get('strike_price', 0))
         cm = item.get('call_options', {}).get('market_data', {}) or {}
@@ -333,22 +332,11 @@ def fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store):
     pcr_val = round(near_put_oi / near_call_oi, 2) if near_call_oi > 0 else 0.0
 
     return {
-        "stock_name": stock_name,
-        "expiry_date": expiry_date,
-        "final_spot": final_spot,
-        "net_change": net_change,
-        "day_high": day_high,
-        "day_low": day_low,
-        "avg_range": avg_range,
-        "df": df,
-        "hl_lines": hl_lines,
-        "atm_pos": atm_pos,
-        "s_start": s_start,
-        "s_end": s_end,
-        "near_call_oi": near_call_oi,
-        "near_put_oi": near_put_oi,
-        "is_bullish": is_bullish,
-        "pcr_val": pcr_val
+        "stock_name": stock_name, "expiry_date": expiry_date, "final_spot": final_spot,
+        "net_change": net_change, "day_high": day_high, "day_low": day_low,
+        "avg_range": avg_range, "df": df, "hl_lines": hl_lines, "atm_pos": atm_pos,
+        "s_start": s_start, "s_end": s_end, "near_call_oi": near_call_oi,
+        "near_put_oi": near_put_oi, "is_bullish": is_bullish, "pcr_val": pcr_val
     }
 def prepare_stock_block(data, ist_now, offset=0):
     stock_name = data["stock_name"]
@@ -369,7 +357,6 @@ def prepare_stock_block(data, ist_now, offset=0):
 
     r1, r2, r3, r4, r5, r6, r7, r8, r9 = 1+offset, 2+offset, 3+offset, 4+offset, 5+offset, 6+offset, 7+offset, 8+offset, 9+offset
     last_row = r8 + len(df)
-
     sum_r1 = r9 + s_start
     sum_r2 = r9 + s_end - 1
 
@@ -381,10 +368,9 @@ def prepare_stock_block(data, ist_now, offset=0):
     today_call_chg = int(near_df['C_OI_Chg'].sum())
     today_put_chg = int(near_df['P_OI_Chg'].sum())
 
-        is_today_bullish = today_put_chg > today_call_chg
+    is_today_bullish = today_put_chg > today_call_chg
     today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
 
-    # 1. પહેલા કલર વેરિયેબલ્સ ડિફાઇન કરો
     red_bg = {"red": 0.96, "green": 0.80, "blue": 0.80}
     green_bg = {"red": 0.72, "green": 0.88, "blue": 0.80}
     dark_red_bg = {"red": 0.90, "green": 0.45, "blue": 0.45}
@@ -396,7 +382,6 @@ def prepare_stock_block(data, ist_now, offset=0):
     banner_bg = green_bg if is_bullish else red_bg
     today_bg = green_bg if is_today_bullish else red_bg
 
-    # 2. હવે Support & Resistance + Breakout Alert Logic મૂકો
     max_c_idx = int(df['C_OI'].idxmax())
     max_p_idx = int(df['P_OI'].idxmax())
 
@@ -409,16 +394,10 @@ def prepare_stock_block(data, ist_now, offset=0):
     sup_disp = int(sup_strike) if float(sup_strike).is_integer() else sup_strike
 
     if final_spot >= res_strike:
-        if res_oi_chg < 0:
-            alert_text = f"🚀 RES BREAKOUT ({res_disp}) + CALL UNWIND"
-        else:
-            alert_text = f"🚀 RES BREAKOUT ({res_disp})"
+        alert_text = f"🚀 RES BREAKOUT ({res_disp}) + CALL UNWIND" if res_oi_chg < 0 else f"🚀 RES BREAKOUT ({res_disp})"
         alert_bg = bright_green_bg
     elif final_spot <= sup_strike:
-        if sup_oi_chg < 0:
-            alert_text = f"🔻 SUP BREAKDOWN ({sup_disp}) + PUT UNWIND"
-        else:
-            alert_text = f"🔻 SUP BREAKDOWN ({sup_disp})"
+        alert_text = f"🔻 SUP BREAKDOWN ({sup_disp}) + PUT UNWIND" if sup_oi_chg < 0 else f"🔻 SUP BREAKDOWN ({sup_disp})"
         alert_bg = dark_red_bg
     elif final_spot >= res_strike * 0.997 and res_oi_chg < 0:
         alert_text = f"⚠️ RES {res_disp} WEAK (Call Unwind)"
@@ -429,9 +408,7 @@ def prepare_stock_block(data, ist_now, offset=0):
     else:
         alert_text = "⏳ IN RANGE (No Breakout)"
         alert_bg = {"red": 0.94, "green": 0.94, "blue": 0.94}
-
-
-    merges = [f"J{r5}:L{r5}"]
+    merges = [f"J{r5}:L{r5}", f"O{r7}:R{r7}"]
 
     updates = [
         {"range": f"A{r1}", "values": [[stock_name]]},
@@ -452,7 +429,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"N{r4}", "values": [[range_str]]},
         {"range": f"G{r5}", "values": [["Call Writing:"]]},
         {"range": f"I{r5}", "values": [[f"=SUM(I{sum_r1}:I{sum_r2})"]]},
-        {"range": f"J{r5}", "values": [[f'="SUP: " & INDEX(K{r9}:K{last_row}, MATCH(MAX(M{r9}:M{last_row}), M{r9}:M{last_row}, 0)) & " | RES: " & INDEX(K{r9}:K{last_row}, MATCH(MAX(I{r9}:I{last_row}), I{r9}:I{last_row}, 0))']]},
+        {"range": f"J{r5}", "values": [[f"SUP: {sup_disp} | RES: {res_disp}"]]},
         {"range": f"M{r5}", "values": [[f"=SUM(M{sum_r1}:M{sum_r2})"]]},
         {"range": f"N{r5}", "values": [["Put Writing:"]]},
         {"range": f"K{r6}", "values": [["PCR"]]},
@@ -465,11 +442,10 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"I{r7}", "values": [[f"=SUM(I{r9}:I{last_row})"]]},
         {"range": f"K{r7}", "values": [["TOTAL OI"]]},
         {"range": f"M{r7}", "values": [[f"=SUM(M{r9}:M{last_row})"]]},
+        {"range": f"O{r7}", "values": [[alert_text]]},
         {"range": f"U{r7}", "values": [[f"=SUM(U{r9}:U{last_row})"]]},
         {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()}
     ]
-
-
 
     formats = [
         {"range": f"A{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER"}},
@@ -485,6 +461,7 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"M{r5}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"J{r5}:L{r5}", "format": {"backgroundColor": banner_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"A{r7}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
+        {"range": f"O{r7}:R{r7}", "format": {"backgroundColor": alert_bg, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER"}},
         {"range": f"U{r7}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
         {"range": f"O{r6}", "format": {"textFormat": {"bold": True}}},
         {"range": f"P{r6}", "format": {"backgroundColor": red_bg if today_call_chg >= 0 else green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
@@ -497,13 +474,9 @@ def prepare_stock_block(data, ist_now, offset=0):
         {"range": f"L{r9}:L{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
         {"range": f"Q{r9}:S{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}}
     ]
-
     atm_row_num = r9 + atm_pos
     formats.append({"range": f"A{atm_row_num}:U{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
     formats.append({"range": f"K{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True, "fontSize": 12}}})
-
-    max_c_idx = int(df['C_OI'].idxmax())
-    max_p_idx = int(df['P_OI'].idxmax())
     formats.append({"range": f"I{r9 + max_c_idx}", "format": {"backgroundColor": dark_red_bg, "textFormat": {"bold": True}}})
     formats.append({"range": f"M{r9 + max_p_idx}", "format": {"backgroundColor": dark_green_bg, "textFormat": {"bold": True}}})
 
@@ -527,10 +500,11 @@ def prepare_stock_block(data, ist_now, offset=0):
             formats.append({"range": f"U{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
 
     return updates, formats, merges
+
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
     #mins = ist_now.hour * 60 + ist_now.minute
-    $if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
+    #if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
         #print("⏸️ Market closed. Skipping FNO update.")
         #return
 
