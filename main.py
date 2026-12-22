@@ -530,67 +530,10 @@ def prepare_stock_block(data, ist_now, offset=0):
 
 def run_fno():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
-    #mins = ist_now.hour * 60 + ist_now.minute
-    #if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
-        #print("⏸️ Market closed. Skipping FNO update.")
-        #return
-
-    token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
-    if not token:
-        print("❌ B1 માં access_token નથી.")
-        return
-
-    headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
-    prev_store = load_prev_store()
-
-    all_stocks_data = []
-    for stock_name, inst_key in STOCKS.items():
-        s_data = fetch_stock_data(stock_name, inst_key, headers, ist_now, prev_store)
-        if s_data:
-            all_stocks_data.append(s_data)
-
-    all_stocks_data.sort(key=lambda x: (x["is_bullish"], x["pcr_val"]), reverse=True)
-
-    if not all_stocks_data:
-        print("⚠️ No stock data fetched (Token expired or Market closed). Keeping old sheet data.")
-        return
-
-    fno_sheet = get_or_create_tab("FNO_Stocks", rows="600", cols="25")
-
-    fno_sheet.batch_clear(["A1:W400"])
-    try:
-        fno_sheet.unmerge_cells("A1:W400")
-    except:
-        pass
-
-    all_updates = []
-    all_formats = []
-    all_merges = []
-
-    for idx, s_data in enumerate(all_stocks_data):
-        u, f, m = prepare_stock_block(s_data, ist_now, offset=idx * 21)
-        all_updates.extend(u)
-        all_formats.extend(f)
-        all_merges.extend(m)
-        print(f"✅ #{idx+1} {s_data['stock_name']} ({'BULLISH' if s_data['is_bullish'] else 'BEARISH'} | PCR={s_data['pcr_val']})")
-
-    for m_range in all_merges:
-        try:
-            fno_sheet.merge_cells(m_range)
-        except:
-            pass
-
-    if all_updates:
-        fno_sheet.batch_update(all_updates, value_input_option="USER_ENTERED")
-    if all_formats:
-        fno_sheet.batch_format(all_formats)
-
-    save_prev_store(prev_store)
-    print("🎉 All FNO Stocks updated successfully!")
-
-if __name__ == "__main__":
-    run_fno()
-
+    # mins = ist_now.hour * 60 + ist_now.minute
+    # if ist_now.weekday() >= 5 or mins < 540 or mins > 945:
+    #     print("⏸️ Market closed. Skipping FNO update.")
+    #     return
 
     token = (token_sheet.acell(TOKEN_CELL).value or "").strip()
     if not token:
