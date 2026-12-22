@@ -26,7 +26,9 @@ STOCKS = {
     "LTIM": "NSE_EQ|INE214T01019",
     "ICICIBANK": "NSE_EQ|INE090A01021",
     "KOTAKBANK": "NSE_EQ|INE237A01028",
+    "AXISBANK": "NSE_EQ|INE238A01034",
 }
+
 # ====================
 
 p1 = "https:" + "//spreadsheets." + "google." + "com/feeds"
