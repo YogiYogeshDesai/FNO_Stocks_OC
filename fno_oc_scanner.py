@@ -85,7 +85,7 @@ PREV_HEADERS = [
 
 def get_upstox_instruments_map():
   url = (
-          url = "https://" + "https://upstox.com"
+          url = "https://upstox.com"
   )
   resp = requests.get(url, timeout=30)
   with gzip.GzipFile(fileobj=io.BytesIO(resp.content)) as f:
@@ -190,7 +190,7 @@ def save_prev_store(store):
   }])
 
 
-BASE_UPSTOX = "https://" + "https://upstox.com"
+BASE_UPSTOX = "https://upstox.com"
 URL_CONTRACT = BASE_UPSTOX + "/option/contract"
 URL_CHAIN = BASE_UPSTOX + "/option/chain"
 URL_QUOTE = BASE_UPSTOX + "/market-quote/quotes"
