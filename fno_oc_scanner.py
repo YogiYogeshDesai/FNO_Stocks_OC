@@ -193,20 +193,17 @@ def get_historical_hl_lines(headers, inst_key, ist_now, spot=0.0):
       return f"🟢 {v:.2f}"
     return f"{v:.2f}"
 
-  lines = []
+  d_lines, w_lines, m_lines = [], [], []
   for i in range(5):
     dh, dl = (d_c[i][2], d_c[i][3]) if i < len(d_c) else (0.0, 0.0)
     wh, wl = (w_c[i][2], w_c[i][3]) if i < len(w_c) else (0.0, 0.0)
     mh, ml = (m_c[i][2], m_c[i][3]) if i < len(m_c) else (0.0, 0.0)
-    line = (
-        f"D{i+1} H: {fmt_val(dh)} | L: {fmt_val(dl)} / "
-        f"W{i+1} H: {fmt_val(wh)} | L: {fmt_val(wl)} / "
-        f"M{i+1} H: {fmt_val(mh)} | L: {fmt_val(ml)}"
-    )
-    lines.append(line)
-  return lines, avg_range
 
+    d_lines.append(f"D{i+1} H: {fmt_val(dh)} | L: {fmt_val(dl)}" if dh > 0 else "-")
+    w_lines.append(f"W{i+1} H: {fmt_val(wh)} | L: {fmt_val(wl)}" if wh > 0 else "-")
+    m_lines.append(f"M{i+1} H: {fmt_val(mh)} | L: {fmt_val(ml)}" if mh > 0 else "-")
 
+  return (d_lines, w_lines, m_lines), avg_range
 def calculate_max_pain(df):
   if df.empty:
     return 0
@@ -401,8 +398,6 @@ def fetch_stock_data(stock_name, inst_key, lot_size, headers, ist_now, prev_stor
       "near_call_oi": near_call_oi, "near_put_oi": near_put_oi,
       "is_bullish": is_bullish, "pcr_val": pcr_val,
   }
-
-
 def prepare_stock_block(data, ist_now, offset=0):
   stock_name = data["stock_name"]
   expiry_date = data["expiry_date"]
@@ -413,12 +408,13 @@ def prepare_stock_block(data, ist_now, offset=0):
   day_low = data["day_low"]
   avg_range = data["avg_range"]
   df = data["df"]
-  hl_lines = data["hl_lines"]
+  d_lines, w_lines, m_lines = data["hl_lines"]
   atm_pos = data["atm_pos"]
   s_start = data["s_start"]
   s_end = data["s_end"]
   is_bullish = data["is_bullish"]
   max_pain_val = calculate_max_pain(df)
+
   r1, r2, r3, r4, r5, r6, r7, r8, r9 = (
       1 + offset, 2 + offset, 3 + offset, 4 + offset, 5 + offset,
       6 + offset, 7 + offset, 8 + offset, 9 + offset,
@@ -432,11 +428,13 @@ def prepare_stock_block(data, ist_now, offset=0):
   chg_str = f"{net_change:+.2f} ({pct_change:+.2f}%)"
   range_str = f"{day_low:.2f} - {day_high:.2f}" if day_high > 0 else "0.00 - 0.00"
   today_rng_val = round(day_high - day_low, 2) if day_high > 0 else 0.0
+
   near_df = df.iloc[s_start:s_end]
   today_call_chg = int(near_df["C_OI_Chg"].sum())
   today_put_chg = int(near_df["P_OI_Chg"].sum())
   is_today_bullish = today_put_chg > today_call_chg
   today_trend_text = "TODAY BULLISH (PUT ADD)" if is_today_bullish else "TODAY BEARISH (CALL ADD)"
+
   red_bg = {"red": 0.96, "green": 0.80, "blue": 0.80}
   green_bg = {"red": 0.72, "green": 0.88, "blue": 0.80}
   dark_red_bg = {"red": 0.90, "green": 0.45, "blue": 0.45}
@@ -444,9 +442,11 @@ def prepare_stock_block(data, ist_now, offset=0):
   bright_green_bg = {"red": 0.55, "green": 0.95, "blue": 0.65}
   mp_bg = {"red": 1.0, "green": 0.88, "blue": 0.65}
   range_bg = {"red": 0.88, "green": 0.94, "blue": 1.0}
-  hl_box_bg = {"red": 0.96, "green": 0.97, "blue": 0.99}
+  hl_header_bg = {"red": 0.91, "green": 0.94, "blue": 0.98}
+  hl_box_bg = {"red": 0.98, "green": 0.99, "blue": 1.0}
   banner_bg = green_bg if is_bullish else red_bg
   today_bg = green_bg if is_today_bullish else red_bg
+
   max_c_idx = int(df["C_OI"].idxmax())
   max_p_idx = int(df["P_OI"].idxmax())
   res_strike = df.loc[max_c_idx, "STRIKE"]
@@ -455,6 +455,7 @@ def prepare_stock_block(data, ist_now, offset=0):
   sup_oi_chg = df.loc[max_p_idx, "P_OI_Chg"]
   res_disp = int(res_strike) if float(res_strike).is_integer() else res_strike
   sup_disp = int(sup_strike) if float(sup_strike).is_integer() else sup_strike
+
   if final_spot >= res_strike:
     alert_text = f"🚀 RES BREAKOUT ({res_disp}) + CALL UNWIND" if res_oi_chg < 0 else f"🚀 RES BREAKOUT ({res_disp})"
     alert_bg = bright_green_bg
@@ -470,117 +471,115 @@ def prepare_stock_block(data, ist_now, offset=0):
   else:
     alert_text = "⏳ IN RANGE (No Breakout)"
     alert_bg = {"red": 0.94, "green": 0.94, "blue": 0.94}
+
   merges = [
-      f"J{r5}:L{r5}", f"O{r7}:R{r7}", f"N{r4}:O{r4}",
-      f"P{r1}:Q{r1}", f"R{r1}:S{r1}", f"N{r6}:O{r6}", f"R{r6}:U{r6}",
+      f"A{r1}:B{r1}", f"A{r2}:B{r2}", f"A{r3}:B{r3}", f"A{r4}:B{r4}", f"A{r5}:B{r5}", f"A{r7}:B{r7}",
+      f"D{r1}:F{r1}", f"G{r1}:I{r1}", f"J{r1}:L{r1}",
+      f"D{r2}:F{r2}", f"G{r2}:I{r2}", f"J{r2}:L{r2}",
+      f"D{r3}:F{r3}", f"G{r3}:I{r3}", f"J{r3}:L{r3}",
+      f"D{r4}:F{r4}", f"G{r4}:I{r4}", f"J{r4}:L{r4}",
+      f"D{r5}:F{r5}", f"G{r5}:I{r5}", f"J{r5}:L{r5}",
+      f"D{r6}:F{r6}", f"G{r6}:I{r6}", f"J{r6}:L{r6}",
+      f"P{r1}:R{r1}", f"S{r1}:U{r1}", f"P{r2}:R{r2}", f"P{r3}:R{r3}",
+      f"Q{r4}:S{r4}", f"O{r5}:P{r5}", f"S{r5}:U{r5}", f"O{r7}:T{r7}",
   ]
+
   updates = [
       {"range": f"A{r1}", "values": [[stock_name]]},
       {"range": f"A{r2}", "values": [[f"{expiry_date} | Lot: {lot_size}"]]},
       {"range": f"A{r3}", "values": [[round(float(final_spot), 2)]]},
       {"range": f"A{r4}", "values": [[chg_str]]},
-      {"range": f"A{r5}", "values": [[f"Avg:{avg_range:.2f} | {today_rng_val:.2f}"]]},
-      {"range": f"B{r1}", "values": [[hl_lines[0]]]},
-      {"range": f"B{r2}", "values": [[hl_lines[1]]]},
-      {"range": f"B{r3}", "values": [[hl_lines[2]]]},
-      {"range": f"B{r4}", "values": [[hl_lines[3]]]},
-      {"range": f"B{r5}", "values": [[hl_lines[4]]]},
-      {"range": f"P{r1}", "values": [["Last Update:"]]},
-      {"range": f"R{r1}", "values": [[now_str]]},
-      {"range": f"M{r3}", "values": [["Max Pain:"]]},
-      {"range": f"N{r3}", "values": [[max_pain_val]]},
-      {"range": f"M{r4}", "values": [["Day Range:"]]},
-      {"range": f"N{r4}", "values": [[range_str]]},
-      {"range": f"G{r5}", "values": [["Call Writing:"]]},
-      {"range": f"I{r5}", "values": [[f"=SUM(I{sum_r1}:I{sum_r2})"]]},
-      {"range": f"J{r5}", "values": [[f"SUP: {sup_disp} | RES: {res_disp}"]]},
-      {"range": f"M{r5}", "values": [[f"=SUM(M{sum_r1}:M{sum_r2})"]]},
-      {"range": f"N{r5}", "values": [["Put Writing:"]]},
-      {"range": f"K{r6}", "values": [["PCR"]]},
-      {"range": f"M{r6}", "values": [[f"=IFERROR(ROUND(M{r5}/I{r5}, 2), 0)"]]},
-      {"range": f"N{r6}", "values": [["Today OI Chg:"]]},
-      {"range": f"P{r6}", "values": [[f"{today_call_chg:+}"]]},
-      {"range": f"Q{r6}", "values": [[f"{today_put_chg:+}"]]},
-      {"range": f"R{r6}", "values": [[today_trend_text]]},
+      {"range": f"A{r5}", "values": [[f"Avg: {avg_range:.2f} | {today_rng_val:.2f}"]]},
       {"range": f"A{r7}", "values": [[f"=SUM(A{r9}:A{last_row})"]]},
+      {"range": f"D{r1}", "values": [["DAILY LEVELS (D1-D5)"]]},
+      {"range": f"G{r1}", "values": [["WEEKLY LEVELS (W1-W5)"]]},
+      {"range": f"J{r1}", "values": [["MONTHLY LEVELS (M1-M5)"]]},
+      {"range": f"D{r2}", "values": [[d_lines[0]]]},
+      {"range": f"G{r2}", "values": [[w_lines[0]]]},
+      {"range": f"J{r2}", "values": [[m_lines[0]]]},
+      {"range": f"D{r3}", "values": [[d_lines[1]]]},
+      {"range": f"G{r3}", "values": [[w_lines[1]]]},
+      {"range": f"J{r3}", "values": [[m_lines[1]]]},
+      {"range": f"D{r4}", "values": [[d_lines[2]]]},
+      {"range": f"G{r4}", "values": [[w_lines[2]]]},
+      {"range": f"J{r4}", "values": [[m_lines[2]]]},
+      {"range": f"D{r5}", "values": [[d_lines[3]]]},
+      {"range": f"G{r5}", "values": [[w_lines[3]]]},
+      {"range": f"J{r5}", "values": [[m_lines[3]]]},
+      {"range": f"D{r6}", "values": [[d_lines[4]]]},
+      {"range": f"G{r6}", "values": [[w_lines[4]]]},
+      {"range": f"J{r6}", "values": [[m_lines[4]]]},
       {"range": f"I{r7}", "values": [[f"=SUM(I{r9}:I{last_row})"]]},
       {"range": f"K{r7}", "values": [["TOTAL OI"]]},
       {"range": f"M{r7}", "values": [[f"=SUM(M{r9}:M{last_row})"]]},
       {"range": f"O{r7}", "values": [[alert_text]]},
       {"range": f"U{r7}", "values": [[f"=SUM(U{r9}:U{last_row})"]]},
-      {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()},
-      ]    
-  updates = [
-      {"range": f"A{r1}", "values": [[stock_name]]},
-      {"range": f"A{r2}", "values": [[f"{expiry_date} | Lot: {lot_size}"]]},
-      {"range": f"A{r3}", "values": [[round(float(final_spot), 2)]]},
-      {"range": f"A{r4}", "values": [[chg_str]]},
-      {"range": f"A{r5}", "values": [[f"Avg:{avg_range:.2f} | {today_rng_val:.2f}"]]},
-      {"range": f"B{r1}", "values": [[hl_lines[0]]]},
-      {"range": f"B{r2}", "values": [[hl_lines[1]]]},
-      {"range": f"B{r3}", "values": [[hl_lines[2]]]},
-      {"range": f"B{r4}", "values": [[hl_lines[3]]]},
-      {"range": f"B{r5}", "values": [[hl_lines[4]]]},
       {"range": f"P{r1}", "values": [["Last Update:"]]},
-      {"range": f"R{r1}", "values": [[now_str]]},
-      {"range": f"M{r3}", "values": [["Max Pain:"]]},
-      {"range": f"N{r3}", "values": [[max_pain_val]]},
-      {"range": f"M{r4}", "values": [["Day Range:"]]},
-      {"range": f"N{r4}", "values": [[range_str]]},
-      {"range": f"G{r5}", "values": [["Call Writing:"]]},
-      {"range": f"I{r5}", "values": [[f"=SUM(I{sum_r1}:I{sum_r2})"]]},
-      {"range": f"J{r5}", "values": [[f"SUP: {sup_disp} | RES: {res_disp}"]]},
-      {"range": f"M{r5}", "values": [[f"=SUM(M{sum_r1}:M{sum_r2})"]]},
-      {"range": f"N{r5}", "values": [["Put Writing:"]]},
-      {"range": f"K{r6}", "values": [["PCR"]]},
-      {"range": f"M{r6}", "values": [[f"=IFERROR(ROUND(M{r5}/I{r5}, 2), 0)"]]},
-      {"range": f"N{r6}", "values": [["Today OI Chg:"]]},
-      {"range": f"P{r6}", "values": [[f"{today_call_chg:+}"]]},
-      {"range": f"Q{r6}", "values": [[f"{today_put_chg:+}"]]},
-      {"range": f"R{r6}", "values": [[today_trend_text]]},
-      {"range": f"A{r7}", "values": [[f"=SUM(A{r9}:A{last_row})"]]},
-      {"range": f"I{r7}", "values": [[f"=SUM(I{r9}:I{last_row})"]]},
-      {"range": f"K{r7}", "values": [["TOTAL OI"]]},
-      {"range": f"M{r7}", "values": [[f"=SUM(M{r9}:M{last_row})"]]},
-      {"range": f"O{r7}", "values": [[alert_text]]},
-      {"range": f"U{r7}", "values": [[f"=SUM(U{r9}:U{last_row})"]]},
+      {"range": f"S{r1}", "values": [[now_str]]},
+      {"range": f"N{r2}", "values": [["Max Pain:"]]},
+      {"range": f"O{r2}", "values": [[max_pain_val]]},
+      {"range": f"N{r3}", "values": [["Day Range:"]]},
+      {"range": f"O{r3}", "values": [[range_str]]},
+      {"range": f"N{r4}", "values": [["Call Writing:"]]},
+      {"range": f"P{r4}", "values": [[f"=SUM(I{sum_r1}:I{sum_r2})"]]},
+      {"range": f"Q{r4}", "values": [[f"SUP: {sup_disp} | RES: {res_disp}"]]},
+      {"range": f"T{r4}", "values": [["Put Writing:"]]},
+      {"range": f"U{r4}", "values": [[f"=SUM(M{sum_r1}:M{sum_r2})"]]},
+      {"range": f"N{r5}", "values": [["PCR"]]},
+      {"range": f"N{r6}", "values": [[f"=IFERROR(ROUND(U{r4}/P{r4}, 2), 0)"]]},
+      {"range": f"O{r5}", "values": [["Today OI Chg:"]]},
+      {"range": f"Q{r5}", "values": [[f"{today_call_chg:+}"]]},
+      {"range": f"R{r5}", "values": [[f"{today_put_chg:+}"]]},
+      {"range": f"S{r5}", "values": [[today_trend_text]]},
       {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()},
   ]
+  thin_border = {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}}
+  box_borders = {"top": thin_border, "bottom": thin_border, "left": thin_border, "right": thin_border}
+
   formats = [
-      {"range": f"A{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER"}},
-      {"range": f"A{r2}", "format": {"backgroundColor": {"red": 1.0, "green": 0.96, "blue": 0.80}, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
-      {"range": f"B{r1}:B{r5}", "format": {"backgroundColor": hl_box_bg, "textFormat": {"fontSize": 9, "bold": False}, "horizontalAlignment": "LEFT"}},
-      {"range": f"P{r1}:Q{r1}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
-      {"range": f"R{r1}:S{r1}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"M{r3}:M{r4}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
-      {"range": f"N{r3}", "format": {"backgroundColor": mp_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"N{r4}:O{r4}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"A{r3}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
-      {"range": f"A{r4}", "format": {"backgroundColor": green_bg if net_change >= 0 else red_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
-      {"range": f"A{r5}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
-      {"range": f"G{r5}:N{r5}", "format": {"textFormat": {"bold": True}}},
-      {"range": f"I{r5}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"M{r5}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"J{r5}:L{r5}", "format": {"backgroundColor": banner_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"A{r7}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"O{r7}:R{r7}", "format": {"backgroundColor": alert_bg, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER"}},
-      {"range": f"U{r7}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"N{r6}:O{r6}", "format": {"textFormat": {"bold": True}, "horizontalAlignment": "RIGHT"}},
-      {"range": f"P{r6}", "format": {"backgroundColor": red_bg if today_call_chg >= 0 else green_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"Q{r6}", "format": {"backgroundColor": green_bg if today_put_chg >= 0 else red_bg, "textFormat": {"bold": True}, "horizontalAlignment": "CENTER"}},
-      {"range": f"R{r6}:U{r6}", "format": {"backgroundColor": today_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
-      {"range": f"A{r8}:U{r8}", "format": {"backgroundColor": {"red": 0.92, "green": 0.92, "blue": 0.92}, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER", "wrapStrategy": "WRAP"}},
-      {"range": f"K{r9}:K{last_row}", "format": {"textFormat": {"bold": True, "fontSize": 12}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
+      {"range": f"A{r1}:U{r7}", "format": {"verticalAlignment": "MIDDLE"}},
+      {"range": f"A{r1}:B{r1}", "format": {"backgroundColor": green_bg if is_bullish else {"red": 0.85, "green": 0.92, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 12}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"A{r2}:B{r2}", "format": {"backgroundColor": {"red": 1.0, "green": 0.96, "blue": 0.80}, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"A{r3}:B{r3}", "format": {"backgroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}, "textFormat": {"bold": True, "fontSize": 12}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}, "borders": box_borders}},
+      {"range": f"A{r4}:B{r4}", "format": {"backgroundColor": green_bg if net_change >= 0 else red_bg, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"A{r5}:B{r5}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"A{r7}:B{r7}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"D{r1}:L{r1}", "format": {"backgroundColor": hl_header_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"D{r2}:L{r6}", "format": {"backgroundColor": hl_box_bg, "textFormat": {"fontSize": 9, "bold": False}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"N{r1}:U{r7}", "format": {"borders": box_borders}},
+      {"range": f"P{r1}:R{r1}", "format": {"textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "RIGHT"}},
+      {"range": f"S{r1}:U{r1}", "format": {"textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "LEFT"}},
+      {"range": f"N{r2}:N{r4}", "format": {"textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "RIGHT"}},
+      {"range": f"O{r2}", "format": {"backgroundColor": mp_bg, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER"}},
+      {"range": f"O{r3}:R{r3}", "format": {"backgroundColor": range_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"P{r4}", "format": {"backgroundColor": red_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"Q{r4}:S{r4}", "format": {"backgroundColor": banner_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"T{r4}", "format": {"textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "RIGHT"}},
+      {"range": f"U{r4}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"N{r5}:N{r6}", "format": {"textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER"}},
+      {"range": f"O{r5}:P{r5}", "format": {"textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "RIGHT"}},
+      {"range": f"Q{r5}", "format": {"backgroundColor": red_bg if today_call_chg >= 0 else green_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"R{r5}", "format": {"backgroundColor": green_bg if today_put_chg >= 0 else red_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"S{r5}:U{r5}", "format": {"backgroundColor": today_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"I{r7}", "format": {"textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"K{r7}:L{r7}", "format": {"textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"M{r7}", "format": {"textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER", "borders": box_borders}},
+      {"range": f"O{r7}:T{r7}", "format": {"backgroundColor": alert_bg, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER"}},
+      {"range": f"U{r7}", "format": {"backgroundColor": green_bg, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER"}},
+      {"range": f"A{r8}:U{r8}", "format": {"backgroundColor": {"red": 0.90, "green": 0.92, "blue": 0.95}, "textFormat": {"bold": True, "fontSize": 9}, "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE", "wrapStrategy": "WRAP", "borders": box_borders}},
+      {"range": f"K{r9}:K{last_row}", "format": {"textFormat": {"bold": True, "fontSize": 11}, "horizontalAlignment": "CENTER", "numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
       {"range": f"C{r9}:E{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
       {"range": f"J{r9}:J{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
       {"range": f"L{r9}:L{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
       {"range": f"Q{r9}:S{last_row}", "format": {"numberFormat": {"type": "NUMBER", "pattern": "0.00"}}},
   ]
+
   atm_row_num = r9 + atm_pos
   formats.append({"range": f"A{atm_row_num}:U{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True}}})
-  formats.append({"range": f"K{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True, "fontSize": 12}}})
+  formats.append({"range": f"K{atm_row_num}", "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.4}, "textFormat": {"bold": True, "fontSize": 11}}})
   formats.append({"range": f"I{r9 + max_c_idx}", "format": {"backgroundColor": dark_red_bg, "textFormat": {"bold": True}}})
   formats.append({"range": f"M{r9 + max_p_idx}", "format": {"backgroundColor": dark_green_bg, "textFormat": {"bold": True}}})
+
   for idx, row in df.iterrows():
     curr_r = r9 + idx
     if row["C_OI_Chg"] < 0:
@@ -599,6 +598,7 @@ def prepare_stock_block(data, ist_now, offset=0):
       formats.append({"range": f"L{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
     if row["P_PrevVol"] > 0 and row["P_Vol"] > row["P_PrevVol"]:
       formats.append({"range": f"U{curr_r}", "format": {"backgroundColor": bright_green_bg, "textFormat": {"bold": True}}})
+
   return updates, formats, merges
 def run_fno():
   ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
@@ -702,9 +702,29 @@ def run_fno():
     all_merges.extend(m)
     print(f"✅ #{idx+1} {s_data['stock_name']} (Lot: {s_data['lot_size']} | {'BULLISH' if s_data['is_bullish'] else 'BEARISH'} | PCR={s_data['pcr_val']})")
 
-  merge_reqs = [{"mergeCells": {"range": gspread.utils.a1_range_to_grid_range(m_r, fno_sheet.id), "mergeType": "MERGE_ALL"}} for m_r in all_merges]
-  if merge_reqs:
-    fno_spreadsheet.batch_update({"requests": merge_reqs})
+    merge_reqs = [{"mergeCells": {"range": gspread.utils.a1_range_to_grid_range(m_r, fno_sheet.id), "mergeType": "MERGE_ALL"}} for m_r in all_merges]
+
+  row_height_reqs = []
+  for idx in range(len(all_stocks_data)):
+    off = idx * 21 + 3
+    row_height_reqs.append({
+        "updateDimensionProperties": {
+            "range": {"sheetId": fno_sheet.id, "dimension": "ROWS", "startIndex": off, "endIndex": off + 7},
+            "properties": {"pixelSize": 26},
+            "fields": "pixelSize"
+        }
+    })
+    row_height_reqs.append({
+        "updateDimensionProperties": {
+            "range": {"sheetId": fno_sheet.id, "dimension": "ROWS", "startIndex": off + 7, "endIndex": off + 8},
+            "properties": {"pixelSize": 32},
+            "fields": "pixelSize"
+        }
+    })
+
+  all_batch_reqs = merge_reqs + row_height_reqs
+  if all_batch_reqs:
+    fno_spreadsheet.batch_update({"requests": all_batch_reqs})
   if all_updates:
     fno_sheet.batch_update(all_updates, value_input_option="USER_ENTERED")
   if all_formats:
