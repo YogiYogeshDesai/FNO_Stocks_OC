@@ -670,7 +670,7 @@ def run_fno():
     except Exception as e:
       print(f"Nifty Future quote error: {e}")
 
-  dash_ws = client.open_by_key(SOURCE_SHEET_ID).worksheet("Dashboard")
+    dash_ws = client.open_by_key(SOURCE_SHEET_ID).worksheet("Dashboard")
   sector_vals = dash_ws.get("A1:O2")
   if sector_vals and len(sector_vals) >= 2:
     fixed_headers = [sector_vals[0][1], "Nifty Future"]
@@ -683,14 +683,62 @@ def run_fno():
     other_sectors.sort(key=lambda x: x[0], reverse=True)
     sorted_headers = fixed_headers + [x[1] for x in other_sectors]
     sorted_values = fixed_values + [x[2] for x in other_sectors]
-    all_updates.append({"range": "A1:O2", "values": [sorted_headers, sorted_values]})
-    all_formats.append({"range": "A1:O1", "format": {"backgroundColor": {"red": 0.90, "green": 0.93, "blue": 0.98}, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER"}})
-    all_formats.append({"range": "A2:O2", "format": {"backgroundColor": {"red": 0.96, "green": 0.97, "blue": 0.99}, "textFormat": {"bold": True, "fontSize": 10}, "horizontalAlignment": "CENTER", "wrapStrategy": "WRAP"}})
-    for col_idx, val in enumerate(sorted_values):
-      col_letter = chr(65 + col_idx)
-      is_neg = "(-" in str(val)
+
+    row1_t = [""] * 20
+    row2_t = [""] * 20
+    sec_borders = {
+        "top": {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}},
+        "bottom": {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}},
+        "left": {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}},
+        "right": {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}},
+    }
+
+    for idx_s, (h_txt, v_txt) in enumerate(zip(sorted_headers, sorted_values)):
+      if idx_s < 5:
+        c1 = idx_s * 2
+        c2 = c1 + 1
+        col1_let = chr(65 + c1)
+        col2_let = chr(65 + c2)
+        all_merges.append(f"{col1_let}1:{col2_let}1")
+        all_merges.append(f"{col1_let}2:{col2_let}2")
+        cell_rng = f"{col1_let}2:{col2_let}2"
+      else:
+        c1 = 10 + (idx_s - 5)
+        col1_let = chr(65 + c1)
+        cell_rng = f"{col1_let}2"
+
+      row1_t[c1] = h_txt
+      row2_t[c1] = v_txt
+      is_neg = "(-" in str(v_txt)
       txt_color = {"red": 0.75, "green": 0.0, "blue": 0.0} if is_neg else {"red": 0.0, "green": 0.50, "blue": 0.0}
-      all_formats.append({"range": f"{col_letter}2", "format": {"textFormat": {"bold": True, "fontSize": 10, "foregroundColor": txt_color}}})
+      all_formats.append({
+          "range": cell_rng,
+          "format": {"textFormat": {"bold": True, "fontSize": 9, "foregroundColor": txt_color}},
+      })
+
+    all_updates.append({"range": "A1:T2", "values": [row1_t, row2_t]})
+    all_formats.append({
+        "range": "A1:T1",
+        "format": {
+            "backgroundColor": {"red": 0.90, "green": 0.93, "blue": 0.98},
+            "textFormat": {"bold": True, "fontSize": 9},
+            "horizontalAlignment": "CENTER",
+            "verticalAlignment": "MIDDLE",
+            "wrapStrategy": "WRAP",
+            "borders": sec_borders,
+        },
+    })
+    all_formats.append({
+        "range": "A2:T2",
+        "format": {
+            "backgroundColor": {"red": 0.96, "green": 0.97, "blue": 0.99},
+            "textFormat": {"bold": True, "fontSize": 9},
+            "horizontalAlignment": "CENTER",
+            "verticalAlignment": "MIDDLE",
+            "wrapStrategy": "WRAP",
+            "borders": sec_borders,
+        },
+    })
 
   for idx, s_data in enumerate(all_stocks_data):
     u, f, m = prepare_stock_block(s_data, ist_now, offset=idx * 21 + 3)
@@ -701,7 +749,15 @@ def run_fno():
 
   merge_reqs = [{"mergeCells": {"range": gspread.utils.a1_range_to_grid_range(m_r, fno_sheet.id), "mergeType": "MERGE_ALL"}} for m_r in all_merges]
 
-  row_height_reqs = []
+  row_height_reqs = [
+      {
+          "updateDimensionProperties": {
+              "range": {"sheetId": fno_sheet.id, "dimension": "ROWS", "startIndex": 0, "endIndex": 2},
+              "properties": {"pixelSize": 36},
+              "fields": "pixelSize",
+          }
+      }
+  ]
   for idx in range(len(all_stocks_data)):
     off = idx * 21 + 3
     row_height_reqs.append({
