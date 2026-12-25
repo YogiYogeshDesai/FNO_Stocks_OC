@@ -651,7 +651,7 @@ def run_fno():
       "range": f"A1:W{total_rows_needed}",
       "format": {"backgroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}},
   })
-  nifty_fut_val = "0.0\n0.0 (0.00%)"
+    nifty_fut_val = "0.0\n0.0 (0.00%)"
   if nifty_fut_key:
     try:
       fq = requests.get(URL_QUOTE, params={"instrument_key": nifty_fut_key}, headers=headers, timeout=15)
@@ -670,7 +670,7 @@ def run_fno():
     except Exception as e:
       print(f"Nifty Future quote error: {e}")
 
-      dash_ws = client.open_by_key(SOURCE_SHEET_ID).worksheet("Dashboard")
+  dash_ws = client.open_by_key(SOURCE_SHEET_ID).worksheet("Dashboard")
   sector_vals = dash_ws.get("A1:O2")
   if sector_vals and len(sector_vals) >= 2:
     fixed_headers = [sector_vals[0][1], "Nifty Future"]
@@ -680,7 +680,6 @@ def run_fno():
       match = re.search(r"\(([+-]?\d+\.?\d*)%\)", str(v))
       pct = float(match.group(1)) if match else -999.0
       other_sectors.append((pct, h, v))
-    # સૌથી વધુ પ્લસ (UP) પહેલા અને માઈનસ (DOWN) પછી ગોઠવવા:
     other_sectors.sort(key=lambda x: x[0], reverse=True)
     sorted_headers = fixed_headers + [x[1] for x in other_sectors]
     sorted_values = fixed_values + [x[2] for x in other_sectors]
@@ -735,7 +734,6 @@ def run_fno():
       row1_t[c1] = h_txt
       row2_t[c1] = v_txt
 
-      # UP (+) હોય તો Bold Green અને DOWN (-) હોય તો Bold Red:
       m_pct = re.search(r"\(([+-]?\d+\.?\d*)%\)", str(v_txt))
       pct_num = float(m_pct.group(1)) if m_pct else 0.0
       is_down = pct_num < 0 or "(-" in str(v_txt)
