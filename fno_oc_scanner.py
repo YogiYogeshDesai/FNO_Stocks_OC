@@ -411,7 +411,7 @@ def prepare_stock_block(data, ist_now, offset=0):
   now_str = ist_now.strftime("%I:%M:%S %p")
   prev_close = final_spot - net_change
   pct_change = (net_change / prev_close * 100) if prev_close > 0 else 0.0
-  chg_str = f"{net_change:+.2f} ({pct_change:+.2f}%)"
+  chg_str = f"'{net_change:+.2f} ({pct_change:+.2f}%)"
   range_str = f"{day_low:.2f} - {day_high:.2f}" if day_high > 0 else "0.00 - 0.00"
   today_rng_val = round(day_high - day_low, 2) if day_high > 0 else 0.0
 
@@ -528,8 +528,8 @@ def prepare_stock_block(data, ist_now, offset=0):
       {"range": f"M{r5}", "values": [["PCR"]]},
       {"range": f"M{r6}", "values": [[pcr_val]]},
       {"range": f"N{r5}", "values": [["Today OI Chg:"]]},
-      {"range": f"P{r5}", "values": [[f"{today_call_chg:+}"]]},
-      {"range": f"Q{r5}", "values": [[f"{today_put_chg:+}"]]},
+      {"range": f"P{r5}", "values": [[f"'{today_call_chg:+}"]]},
+      {"range": f"Q{r5}", "values": [[f"'{today_put_chg:+}"]]},
       {"range": f"R{r5}", "values": [[today_trend_text]]},
       {"range": f"A{r8}", "values": [COLUMNS] + df.values.tolist()},
   ]
