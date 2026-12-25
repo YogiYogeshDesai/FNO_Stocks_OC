@@ -12,7 +12,7 @@ import requests
 TOKEN_SHEET_NAME = "Upstox_Option_Chain"
 TOKEN_TAB_NAME = "CurrentExp.Dec15"
 TOKEN_CELL = "B1"
-18JQJ84cl8DusMQZwaG5-llaMg6nltl0dBsFpr91DqZo
+
 SOURCE_SHEET_ID = "1KPjTSFWFK8HMvQuEKgMecGvGHWAYUPyM4rudv7eradQ"
 FNO_SHEET_ID = "18JQJ84cl8DusMQZwaG5-llaMg6nltl0dBsFpr91DqZo"
 UPSIDE_TAB_NAME = "FNO_Upside"
