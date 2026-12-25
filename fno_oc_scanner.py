@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import time
 import gspread
 import pandas as pd
 import requests
@@ -645,15 +646,11 @@ def run_fno():
   if fno_sheet.row_count < total_rows_needed:
     fno_sheet.resize(rows=total_rows_needed, cols=25)
 
-  fno_sheet.batch_clear([f"A1:W{total_rows_needed}"])
-  fno_sheet.format(f"A1:W{total_rows_needed}", {"backgroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}})
-  try:
-    fno_sheet.unmerge_cells(f"A1:W{total_rows_needed}")
-  except Exception:
-    pass
-
   all_updates, all_formats, all_merges = [], [], []
-
+  all_formats.append({
+      "range": f"A1:W{total_rows_needed}",
+      "format": {"backgroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}},
+  })
   nifty_fut_val = "0.0\n0.0 (0.00%)"
   if nifty_fut_key:
     try:
@@ -723,15 +720,29 @@ def run_fno():
     })
 
   all_batch_reqs = merge_reqs + row_height_reqs
-  if all_batch_reqs:
-    fno_spreadsheet.batch_update({"requests": all_batch_reqs})
-  if all_updates:
-    fno_sheet.batch_update(all_updates, value_input_option="USER_ENTERED")
-  if all_formats:
-    fno_sheet.batch_format(all_formats)
-  save_prev_store(prev_store)
-  print("🎉 All FNO Stocks Option Chain updated successfully!")
 
+  for attempt in range(3):
+    try:
+      fno_sheet.batch_clear([f"A1:W{total_rows_needed}"])
+      try:
+        fno_sheet.unmerge_cells(f"A1:W{total_rows_needed}")
+      except Exception:
+        pass
+      if all_batch_reqs:
+        fno_spreadsheet.batch_update({"requests": all_batch_reqs})
+      if all_updates:
+        fno_sheet.batch_update(all_updates, value_input_option="USER_ENTERED")
+      if all_formats:
+        fno_sheet.batch_format(all_formats)
+      save_prev_store(prev_store)
+      print("🎉 All FNO Stocks Option Chain updated successfully!")
+      break
+    except gspread.exceptions.APIError as e:
+      if "429" in str(e) and attempt < 2:
+        print("⏳ Google Sheets 429 Quota Limit! Waiting 65 seconds to retry...")
+        time.sleep(65)
+      else:
+        raise
 
 if __name__ == "__main__":
   run_fno()
