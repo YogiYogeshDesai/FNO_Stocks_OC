@@ -670,16 +670,17 @@ def run_fno():
     except Exception as e:
       print(f"Nifty Future quote error: {e}")
 
-    dash_ws = client.open_by_key(SOURCE_SHEET_ID).worksheet("Dashboard")
+      dash_ws = client.open_by_key(SOURCE_SHEET_ID).worksheet("Dashboard")
   sector_vals = dash_ws.get("A1:O2")
   if sector_vals and len(sector_vals) >= 2:
     fixed_headers = [sector_vals[0][1], "Nifty Future"]
     fixed_values = [sector_vals[1][1], nifty_fut_val]
     other_sectors = []
     for h, v in zip(sector_vals[0][2:], sector_vals[1][2:]):
-      match = re.search(r'\(([+-]?\d+\.?\d*)%\)', str(v))
+      match = re.search(r"\(([+-]?\d+\.?\d*)%\)", str(v))
       pct = float(match.group(1)) if match else -999.0
       other_sectors.append((pct, h, v))
+    # સૌથી વધુ પ્લસ (UP) પહેલા અને માઈનસ (DOWN) પછી ગોઠવવા:
     other_sectors.sort(key=lambda x: x[0], reverse=True)
     sorted_headers = fixed_headers + [x[1] for x in other_sectors]
     sorted_values = fixed_values + [x[2] for x in other_sectors]
@@ -687,41 +688,18 @@ def run_fno():
     row1_t = [""] * 20
     row2_t = [""] * 20
     sec_borders = {
-        "top": {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}},
-        "bottom": {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}},
-        "left": {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}},
-        "right": {"style": "SOLID", "color": {"red": 0.78, "green": 0.80, "blue": 0.83}},
+        "top": {"style": "SOLID", "color": {"red": 0.75, "green": 0.78, "blue": 0.82}},
+        "bottom": {"style": "SOLID", "color": {"red": 0.75, "green": 0.78, "blue": 0.82}},
+        "left": {"style": "SOLID", "color": {"red": 0.75, "green": 0.78, "blue": 0.82}},
+        "right": {"style": "SOLID", "color": {"red": 0.75, "green": 0.78, "blue": 0.82}},
     }
-
-    for idx_s, (h_txt, v_txt) in enumerate(zip(sorted_headers, sorted_values)):
-      if idx_s < 5:
-        c1 = idx_s * 2
-        c2 = c1 + 1
-        col1_let = chr(65 + c1)
-        col2_let = chr(65 + c2)
-        all_merges.append(f"{col1_let}1:{col2_let}1")
-        all_merges.append(f"{col1_let}2:{col2_let}2")
-        cell_rng = f"{col1_let}2:{col2_let}2"
-      else:
-        c1 = 10 + (idx_s - 5)
-        col1_let = chr(65 + c1)
-        cell_rng = f"{col1_let}2"
-
-      row1_t[c1] = h_txt
-      row2_t[c1] = v_txt
-      is_neg = "(-" in str(v_txt)
-      txt_color = {"red": 0.75, "green": 0.0, "blue": 0.0} if is_neg else {"red": 0.0, "green": 0.50, "blue": 0.0}
-      all_formats.append({
-          "range": cell_rng,
-          "format": {"textFormat": {"bold": True, "fontSize": 9, "foregroundColor": txt_color}},
-      })
 
     all_updates.append({"range": "A1:T2", "values": [row1_t, row2_t]})
     all_formats.append({
         "range": "A1:T1",
         "format": {
             "backgroundColor": {"red": 0.90, "green": 0.93, "blue": 0.98},
-            "textFormat": {"bold": True, "fontSize": 9},
+            "textFormat": {"bold": True, "fontSize": 9, "foregroundColor": {"red": 0.1, "green": 0.1, "blue": 0.1}},
             "horizontalAlignment": "CENTER",
             "verticalAlignment": "MIDDLE",
             "wrapStrategy": "WRAP",
@@ -740,6 +718,47 @@ def run_fno():
         },
     })
 
+    for idx_s, (h_txt, v_txt) in enumerate(zip(sorted_headers, sorted_values)):
+      if idx_s < 5:
+        c1 = idx_s * 2
+        c2 = c1 + 1
+        col1_let = chr(65 + c1)
+        col2_let = chr(65 + c2)
+        all_merges.append(f"{col1_let}1:{col2_let}1")
+        all_merges.append(f"{col1_let}2:{col2_let}2")
+        val_rng = f"{col1_let}2:{col2_let}2"
+      else:
+        c1 = 10 + (idx_s - 5)
+        col1_let = chr(65 + c1)
+        val_rng = f"{col1_let}2"
+
+      row1_t[c1] = h_txt
+      row2_t[c1] = v_txt
+
+      # UP (+) હોય તો Bold Green અને DOWN (-) હોય તો Bold Red:
+      m_pct = re.search(r"\(([+-]?\d+\.?\d*)%\)", str(v_txt))
+      pct_num = float(m_pct.group(1)) if m_pct else 0.0
+      is_down = pct_num < 0 or "(-" in str(v_txt)
+
+      if is_down:
+        txt_color = {"red": 0.80, "green": 0.0, "blue": 0.0}
+        cell_bg = {"red": 0.99, "green": 0.93, "blue": 0.93}
+      else:
+        txt_color = {"red": 0.0, "green": 0.55, "blue": 0.0}
+        cell_bg = {"red": 0.92, "green": 0.98, "blue": 0.93}
+
+      all_formats.append({
+          "range": val_rng,
+          "format": {
+              "backgroundColor": cell_bg,
+              "textFormat": {"bold": True, "fontSize": 9, "foregroundColor": txt_color},
+              "horizontalAlignment": "CENTER",
+              "verticalAlignment": "MIDDLE",
+              "wrapStrategy": "WRAP",
+              "borders": sec_borders,
+          },
+      })
+
   for idx, s_data in enumerate(all_stocks_data):
     u, f, m = prepare_stock_block(s_data, ist_now, offset=idx * 21 + 3)
     all_updates.extend(u)
@@ -747,7 +766,10 @@ def run_fno():
     all_merges.extend(m)
     print(f"✅ #{idx+1} {s_data['stock_name']} (Lot: {s_data['lot_size']} | {'BULLISH' if s_data['is_bullish'] else 'BEARISH'} | PCR={s_data['pcr_val']})")
 
-  merge_reqs = [{"mergeCells": {"range": gspread.utils.a1_range_to_grid_range(m_r, fno_sheet.id), "mergeType": "MERGE_ALL"}} for m_r in all_merges]
+  merge_reqs = [
+      {"mergeCells": {"range": gspread.utils.a1_range_to_grid_range(m_r, fno_sheet.id), "mergeType": "MERGE_ALL"}}
+      for m_r in all_merges
+  ]
 
   row_height_reqs = [
       {
@@ -764,14 +786,14 @@ def run_fno():
         "updateDimensionProperties": {
             "range": {"sheetId": fno_sheet.id, "dimension": "ROWS", "startIndex": off, "endIndex": off + 7},
             "properties": {"pixelSize": 26},
-            "fields": "pixelSize"
+            "fields": "pixelSize",
         }
     })
     row_height_reqs.append({
         "updateDimensionProperties": {
             "range": {"sheetId": fno_sheet.id, "dimension": "ROWS", "startIndex": off + 7, "endIndex": off + 8},
             "properties": {"pixelSize": 32},
-            "fields": "pixelSize"
+            "fields": "pixelSize",
         }
     })
 
@@ -784,12 +806,12 @@ def run_fno():
         fno_sheet.unmerge_cells(f"A1:W{total_rows_needed}")
       except Exception:
         pass
-      if all_batch_reqs:
-        fno_spreadsheet.batch_update({"requests": all_batch_reqs})
       if all_updates:
         fno_sheet.batch_update(all_updates, value_input_option="USER_ENTERED")
       if all_formats:
         fno_sheet.batch_format(all_formats)
+      if all_batch_reqs:
+        fno_spreadsheet.batch_update({"requests": all_batch_reqs})
       save_prev_store(prev_store)
       print("🎉 All FNO Stocks Option Chain updated successfully!")
       break
@@ -799,6 +821,7 @@ def run_fno():
         time.sleep(65)
       else:
         raise
+
 
 if __name__ == "__main__":
   run_fno()
