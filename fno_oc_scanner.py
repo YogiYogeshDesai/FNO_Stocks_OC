@@ -91,6 +91,8 @@ def get_filtered_upside_stocks():
   df["Price"] = pd.to_numeric(df["Price"], errors="coerce").fillna(0)
   filtered = df[df["Price"] > 500].head(MAX_STOCKS)
   return [s.strip() for s in filtered["Symbol"].tolist() if s.strip()]
+
+
 def load_prev_store():
   vals = prev_data_sheet.get_all_values()
   store = {}
@@ -204,6 +206,8 @@ def get_historical_hl_lines(headers, inst_key, ist_now, spot=0.0):
     m_lines.append(f"M{i+1} H: {fmt_val(mh)} | L: {fmt_val(ml)}" if mh > 0 else "-")
 
   return (d_lines, w_lines, m_lines), avg_range
+
+
 def calculate_max_pain(df):
   if df.empty:
     return 0
@@ -211,12 +215,8 @@ def calculate_max_pain(df):
   min_pain = float("inf")
   mp_strike = strikes[0]
   for test_s in strikes:
-    call_pain = sum(
-        max(0.0, test_s - s) * oi for s, oi in zip(df["STRIKE"], df["C_OI"])
-    )
-    put_pain = sum(
-        max(0.0, s - test_s) * oi for s, oi in zip(df["STRIKE"], df["P_OI"])
-    )
+    call_pain = sum(max(0.0, test_s - s) * oi for s, oi in zip(df["STRIKE"], df["C_OI"]))
+    put_pain = sum(max(0.0, s - test_s) * oi for s, oi in zip(df["STRIKE"], df["P_OI"]))
     total_pain = call_pain + put_pain
     if total_pain < min_pain:
       min_pain = total_pain
@@ -226,24 +226,11 @@ def calculate_max_pain(df):
 
 def get_nearest_expiry(headers, inst_key, ist_now):
   try:
-    resp = requests.get(
-        URL_CONTRACT,
-        params={"instrument_key": inst_key},
-        headers=headers,
-        timeout=15,
-    )
+    resp = requests.get(URL_CONTRACT, params={"instrument_key": inst_key}, headers=headers, timeout=15)
     if resp.status_code == 200:
       contracts = resp.json().get("data", []) or []
       today_str = ist_now.strftime("%Y-%m-%d")
-      expiries = sorted(
-          list(
-              set(
-                  c.get("expiry")
-                  for c in contracts
-                  if c.get("expiry") and c.get("expiry") >= today_str
-              )
-          )
-      )
+      expiries = sorted(list(set(c.get("expiry") for c in contracts if c.get("expiry") and c.get("expiry") >= today_str)))
       return expiries[0] if expiries else None
   except Exception as e:
     print(f"Expiry error ({inst_key}): {e}")
@@ -649,7 +636,7 @@ def run_fno():
   fno_sheet.format(f"A1:W{total_rows_needed}", {"backgroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}})
   try:
     fno_sheet.unmerge_cells(f"A1:W{total_rows_needed}")
-  except:
+  except Exception:
     pass
 
   all_updates, all_formats, all_merges = [], [], []
@@ -702,7 +689,7 @@ def run_fno():
     all_merges.extend(m)
     print(f"✅ #{idx+1} {s_data['stock_name']} (Lot: {s_data['lot_size']} | {'BULLISH' if s_data['is_bullish'] else 'BEARISH'} | PCR={s_data['pcr_val']})")
 
-    merge_reqs = [{"mergeCells": {"range": gspread.utils.a1_range_to_grid_range(m_r, fno_sheet.id), "mergeType": "MERGE_ALL"}} for m_r in all_merges]
+  merge_reqs = [{"mergeCells": {"range": gspread.utils.a1_range_to_grid_range(m_r, fno_sheet.id), "mergeType": "MERGE_ALL"}} for m_r in all_merges]
 
   row_height_reqs = []
   for idx in range(len(all_stocks_data)):
@@ -731,6 +718,7 @@ def run_fno():
     fno_sheet.batch_format(all_formats)
   save_prev_store(prev_store)
   print("🎉 All FNO Stocks Option Chain updated successfully!")
+
 
 if __name__ == "__main__":
   run_fno()
