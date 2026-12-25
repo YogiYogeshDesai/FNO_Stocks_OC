@@ -651,7 +651,9 @@ def run_fno():
       "range": f"A1:W{total_rows_needed}",
       "format": {"backgroundColor": {"red": 1.0, "green": 1.0, "blue": 1.0}},
   })
-    nifty_fut_val = "0.0\n0.0 (0.00%)"
+
+  nifty_fut_val = "0.0\n0.0 (0.00%)"
+  
   if nifty_fut_key:
     try:
       fq = requests.get(URL_QUOTE, params={"instrument_key": nifty_fut_key}, headers=headers, timeout=15)
