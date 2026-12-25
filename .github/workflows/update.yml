@@ -24,8 +24,8 @@ jobs:
       - name: Install dependencies
         run: pip install requests pandas gspread oauth2client
 
-      - name: Run main.py
+      - name: Run fno_oc_scanner.py
         env:
           GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
           FORCE_RUN: ${{ github.event.inputs.force_run }}
-        run: python main.py
+        run: python fno_oc_scanner.py
